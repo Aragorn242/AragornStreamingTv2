@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AragornStreamingTV</title>
+<link rel="stylesheet" href="css/style.css"></head>
+<body>
+<div class="app">
+<aside class="side"><img class="side-logo" src="assets/image-02-16a64eff3f6a.jpg" alt="AragornStreamingTV">
+<nav class="nav">
+<button class="active"><span class="ico">⌂</span><span>Inicio</span></button>
+<button><span class="ico">⌕</span><span>Buscar</span></button><button><span class="ico">♡</span><span>Biblioteca</span></button>
+<button><span class="ico">＋</span><span>Mi Lista</span></button>
+<button id="configNav"><span class="ico">⚙</span><span>Configuración</span></button></nav>
+<div class="slogan">Tu mundo de streaming,<br>en un solo lugar</div></aside>
+<main class="main">
+<header class="top"><img class="brand" src="assets/image-02-16a64eff3f6a.jpg" alt="AragornStreamingTV"><div class="top-right"><button class="icon" id="bell">♧</button><div class="avatar">AS</div></div></header>
+<section class="hero"><img src="assets/image-03-d1a6c3263b0e.jpg" alt="AragornStreamingTV"><div class="veil"></div><div class="hero-content">
+<div class="live"><span class="dot"></span> En Vivo</div><h1>Aragorn<span>StreamingTV</span></h1>
+<p>Series, Películas, Anime, y mucho más...<br><span class="purple">¡Disfruta sin límites!</span></p>
+<div class="actions"><button class="primary" id="play">▶ Reproducir</button><button class="secondary" id="list">＋ Mi Lista</button></div>
+</div></section>
+<div class="filters">
+<button class="filter active" data-f="all">★ Todas</button><button class="filter" data-f="Películas">◉ Películas</button><button class="filter" data-f="Series">▣ Series</button><button class="filter" data-f="Anime">▣ Anime</button><button class="filter" data-f="Videojuegos">♧ Videojuegos</button><button class="filter" data-f="Deportes">🏆 Deportes</button><button class="filter" data-f="Infantil">● Infantil</button><button class="filter" data-f="Tendencias">🔥 Tendencias</button>
+</div>
+<section><div class="section-head"><h2>🎬 Cortos libres</h2></div><div class="grid">
+<article class="card" data-type="Series" data-title="Cortos libres"><img class="cover" src="assets/image-04-95c03f4a1fd7.svg" alt=""><div class="card-info"><strong>Cortos de Blender</strong><small>Creative Commons Attribution</small></div></article>
+</div></section>
+<section><div class="section-head"><h2>▶ Continuar viendo</h2><span class="view">Ver todo →</span></div><div class="grid">
+<article class="card" data-type="Anime" data-title="One Piece"><img class="cover" src="assets/image-05-b9d4339eb741.jpg"><div class="progress"><i style="width:72%"></i></div><div class="card-info"><strong>One Piece · T1 E1045</strong><small>Anime</small></div></article>
+<article class="card" data-type="Anime" data-title="Attack on Titan"><img class="cover" src="assets/image-06-ef802d4f9ac5.jpg"><div class="progress"><i style="width:43%"></i></div><div class="card-info"><strong>Attack on Titan · T4 E12</strong><small>Anime</small></div></article>
+<article class="card" data-type="Anime" data-title="Solo Leveling"><img class="cover" src="assets/image-07-29bf8ff95e15.jpg"><div class="progress"><i style="width:58%"></i></div><div class="card-info"><strong>Solo Leveling · T1 E1</strong><small>Anime</small></div></article>
+<article class="card" data-type="Series" data-title="The Witcher"><img class="cover" src="assets/image-08-09d6ae2d6407.jpg"><div class="progress"><i style="width:31%"></i></div><div class="card-info"><strong>The Witcher · T2 E5</strong><small>Series</small></div></article>
+</div></section>
+<section><div class="section-head"><h2>🔥 Tendencias</h2><span class="view">Ver todo →</span></div><div class="grid">
+<article class="card" data-type="Anime" data-title="Demon Slayer"><img class="cover" src="assets/image-09-7a7fd32556a5.jpg"><div class="card-info"><strong>Demon Slayer</strong><small>Anime</small></div></article>
+<article class="card" data-type="Anime" data-title="Naruto Shippuden"><img class="cover" src="assets/image-10-3276d099ffb0.jpg"><div class="card-info"><strong>Naruto Shippuden</strong><small>Anime</small></div></article>
+<article class="card" data-type="Anime" data-title="Jujutsu Kaisen"><img class="cover" src="assets/image-11-1cfd82f25893.jpg"><div class="card-info"><strong>Jujutsu Kaisen</strong><small>Anime</small></div></article>
+<article class="card" data-type="Películas" data-title="Dragon Ball"><img class="cover" src="assets/image-12-97807b293bd1.jpg"><div class="card-info"><strong>Dragon Ball</strong><small>Películas</small></div></article>
+</div></section>
+</main></div>
+
+<div class="series-panel" id="seriesPanel">
+  <div class="series-inner">
+    <button class="close-series" id="closeSeries">← Volver</button>
+    <div class="series-top">
+      <img class="series-cover" id="seriesCover" alt="">
+      <div>
+        <h2 class="series-title" id="seriesTitle">Serie</h2>
+        <div class="series-sub" id="seriesDescription">Selecciona una temporada para ver sus capítulos.</div>
+      </div>
+    </div>
+    <div class="season-tabs" id="seasonTabs"></div>
+    <div class="episodes" id="episodes"></div>
+  </div>
+</div>
+
+<div class="modal player-modal" id="playerModal">
+  <div class="dialog">
+    <button class="close" id="closePlayer">×</button>
+    <h2 id="playerTitle">Reproductor</h2>
+    <div class="video-box">
+      <video id="videoPlayer" controls playsinline preload="metadata">
+        <source id="videoSource" src="" type="video/mp4">
+        Tu navegador no puede reproducir este vídeo.
+      </video>
+    </div>
+    <p id="playerInfo"></p>
+    <div class="player-actions">
+      <button id="prevEpisode">← Anterior</button>
+      <button id="nextEpisode">Siguiente →</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal"><div class="dialog"><button class="close" id="close">×</button><h2 id="mt">AragornStreamingTV</h2><p id="mp">Contenido seleccionado.</p><button class="primary" id="modalPlay">▶ Reproducir</button></div></div>
+<div class="toast" id="toast"></div>
+
+
+<dialog id="admin" style="width:min(520px,94vw);background:#120e1c;color:#fff;border:1px solid #7931bd;border-radius:16px;padding:20px"></dialog>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+<script src="js/admin.js"></script>
+<script src="js/user.js"></script>
+<script src="js/official-links.js"></script>
+
+
+
+</body></html>

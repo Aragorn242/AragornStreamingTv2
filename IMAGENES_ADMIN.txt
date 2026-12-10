@@ -1,0 +1,14 @@
+ARAGORNSTREAMINGTV - CAMBIO DE PORTADAS
+
+Ahora el administrador puede editar la imagen de portada de cualquier contenido/anime publicado.
+
+1. Ejecuta supabase_images_migration.sql en Supabase > SQL Editor.
+2. Entra en /admin.html con tu cuenta administradora.
+3. Abre Contenido.
+4. Busca el anime y pulsa "Editar imagen / datos".
+5. En "Imagen de portada del anime/contenido" selecciona una imagen JPG, PNG, WEBP o GIF.
+6. Pulsa "Guardar edición".
+7. La imagen se sube al bucket público "images" y la portada del contenido se actualiza en la base de datos.
+
+También podés pegar una URL de imagen en lugar de subir un archivo.
+Límite de subida de imagen desde el panel: 10 MB.
