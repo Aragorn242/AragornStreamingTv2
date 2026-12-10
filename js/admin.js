@@ -1,198 +1,393 @@
-(() => {
-  const sb = window.supabaseClient;
-  const standalone = location.pathname.toLowerCase().endsWith('/admin.html') || location.pathname.toLowerCase().endsWith('admin.html');
-  if (!standalone) return;
+/* ==========================================================
+   admin.js — PANEL DE ADMINISTRACIÓN
+   ========================================================== */
+(function () {
+  'use strict';
+  const AS = window.AS;
+  const state = AS.state;
+  const $ = (s, r = document) => r.querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const LIMIT_IMG = (AS.cfg.MAX_IMAGE_MB || 10) * 1024 * 1024;
+  const LIMIT_VID = (AS.cfg.MAX_VIDEO_MB || 500) * 1024 * 1024;
+  const TYPES = ['Películas', 'Series', 'Anime', 'Videojuegos', 'Deportes', 'Infantil', 'Tendencias'];
 
-  const $ = id => document.getElementById(id);
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const clean = s => String(s ?? '').trim();
-  const toast = m => { const t=$('adminToast'); if(t){t.textContent=m;t.style.display='block';clearTimeout(window.__adminToast);window.__adminToast=setTimeout(()=>t.style.display='none',2200);} };
-  let currentTab='site';
-  let editingContentId=null;
+  let tab = 'content';
 
-  if (!sb) {
-    $('loginBox').innerHTML = `<div style="font-size:42px">⚙️</div><h1>Configurar backend</h1><p>El panel ya está preparado, pero todavía falta conectar Supabase.</p><p style="text-align:left;background:#1a1420;padding:12px;border-radius:10px;line-height:1.5">Abrí <b>js/supabase-config.js</b> y colocá tu Project URL y tu anon/public key. Después subí los archivos nuevamente a GitHub.</p>`;
-    return;
+  /* ---------------- TOAST / ALERT ---------------- */
+  let tT;
+  function toast(msg, kind) {
+    const el = $('#adminToast');
+    el.textContent = msg;
+    el.style.background = kind === 'error' ? '#6b2020' : kind === 'ok' ? '#1d5c3a' : '#701bd4';
+    el.style.display = 'block';
+    clearTimeout(tT);
+    tT = setTimeout(() => { el.style.display = 'none'; }, 3200);
   }
+  function mb(bytes) { return (bytes / 1024 / 1024).toFixed(1) + ' MB'; }
 
-  async function isAdmin() {
-    const { data:{user} } = await sb.auth.getUser();
-    if (!user) return false;
-    const { data, error } = await sb.from('admin_users').select('user_id').eq('user_id', user.id).maybeSingle();
-    return !error && !!data;
-  }
-
+  /* ---------------- LOGIN ---------------- */
   async function boot() {
-    const { data:{session} } = await sb.auth.getSession();
-    if (session && await isAdmin()) showPanel(session.user);
-    else showLogin();
+    if (!AS.sb) {
+      const c = AS.cfg || {};
+      const urlOk = c.SUPABASE_URL && !/TU-PROYECTO/i.test(c.SUPABASE_URL);
+      const keyOk = c.SUPABASE_ANON_KEY && !/^TU-/.test(c.SUPABASE_ANON_KEY);
+      const falta = !urlOk && !keyOk ? 'la <strong>Project URL</strong> y la <strong>clave publicable</strong>'
+        : !urlOk ? 'la <strong>Project URL</strong> (la clave ya está cargada)'
+        : 'la <strong>clave publicable</strong>';
+      $('#loginBox').innerHTML = `<div style="font-size:40px">⚠️</div>
+        <h1>Falta configurar Supabase</h1>
+        <p>Abrí <code>js/supabase-config.js</code> y pegá ${falta}.</p>
+        <p style="font-size:12.5px;color:#8b7fa0">La Project URL la encontrás en Supabase → Project Settings → Data API. Tiene la forma <code>https://xxxxxxxx.supabase.co</code>.</p>
+        <p style="font-size:13px">Después ejecutá <code>sql/00_todo_en_uno.sql</code> en el SQL Editor de Supabase y agregá tu usuario a <code>admin_users</code>.</p>
+        <a class="admin-btn admin-primary" style="display:inline-block;text-decoration:none;margin-top:8px" href="index.html">← Volver al sitio</a>`;
+      return;
+    }
+    await AS.refreshUser();
+    if (state.user && state.isAdmin) return showPanel();
+    if (state.user && !state.isAdmin) {
+      $('#loginError').textContent = 'Tu cuenta no está habilitada como administradora.';
+    }
+    bindLogin();
+    // sesión existente de admin
+    if (state.user && state.isAdmin) showPanel();
   }
 
-  function showLogin() {
-    $('loginBox').style.display='block'; $('adminPanel').style.display='none';
-    $('loginBtn').onclick = login;
-    $('adminPass').onkeydown=e=>{if(e.key==='Enter')login()};
-    $('adminUser').onkeydown=e=>{if(e.key==='Enter')login()};
+  function bindLogin() {
+    const go = async () => {
+      const email = $('#adminUser').value.trim();
+      const pass = $('#adminPass').value;
+      const err = $('#loginError');
+      err.style.color = '#ff9b9b';
+      err.textContent = '';
+      if (!email || !pass) { err.textContent = 'Completá correo y contraseña.'; return; }
+      $('#loginBtn').disabled = true;
+      $('#loginBtn').textContent = 'Entrando…';
+      try {
+        await AS.auth.signIn(email, pass);
+        if (!state.isAdmin) {
+          err.textContent = 'Esa cuenta no está en la lista de administradores (admin_users).';
+          await AS.auth.signOut();
+        } else {
+          showPanel();
+        }
+      } catch (e) {
+        err.textContent = e.message.includes('Invalid login') ? 'Correo o contraseña incorrectos.' : e.message;
+      } finally {
+        $('#loginBtn').disabled = false;
+        $('#loginBtn').textContent = 'Entrar';
+      }
+    };
+    $('#loginBtn').onclick = go;
+    $('#adminPass').onkeydown = (e) => { if (e.key === 'Enter') go(); };
   }
 
-  async function login() {
-    const email=clean($('adminUser').value), password=$('adminPass').value;
-    const err=$('loginError'); err.textContent='';
-    if(!email || !password){err.textContent='Ingresá correo y contraseña.';return;}
-    const { error } = await sb.auth.signInWithPassword({email,password});
-    if(error){err.textContent='No se pudo iniciar sesión. Verificá los datos.';return;}
-    if(!await isAdmin()) { await sb.auth.signOut(); err.textContent='Esta cuenta no tiene permisos de administrador.'; return; }
-    const { data:{user} }=await sb.auth.getUser(); showPanel(user);
-  }
-
-  async function logout(){ await sb.auth.signOut(); showLogin(); toast('Sesión cerrada'); }
-
-  function showPanel(user){
-    $('loginBox').style.display='none'; $('adminPanel').style.display='block';
-    $('adminEmail').textContent=user?.email || '';
-    $('logoutBtn').onclick=logout;
-    document.querySelectorAll('.admin-tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.admin-tab').forEach(x=>x.classList.remove('active'));b.classList.add('active');currentTab=b.dataset.tab;renderTab();});
+  async function showPanel() {
+    $('#loginBox').style.display = 'none';
+    $('#adminPanel').style.display = 'block';
+    $('#adminEmail').textContent = state.user.email;
+    $('#logoutBtn').onclick = async () => { await AS.auth.signOut(); location.reload(); };
+    document.querySelectorAll('.admin-tab').forEach(b => {
+      b.onclick = () => {
+        tab = b.dataset.tab;
+        document.querySelectorAll('.admin-tab').forEach(x => x.classList.toggle('active', x === b));
+        renderTab();
+      };
+    });
+    await Promise.all([AS.loadSettings(), AS.loadContent()]);
     renderTab();
   }
 
-  async function renderTab(){
-    if(currentTab==='site') return renderSite();
-    if(currentTab==='content') return renderContent();
-    return renderEpisodes();
+  function renderTab() {
+    const body = $('#adminBody');
+    if (tab === 'site') return renderSite(body);
+    if (tab === 'content') return renderContent(body);
+    if (tab === 'episodes') return renderEpisodes(body);
   }
 
-  async function renderSite(){
-    const body=$('adminBody');
-    const {data,error}=await sb.from('site_settings').select('*').eq('id',1).maybeSingle();
-    if(error){body.innerHTML='<p>No se pudo cargar la configuración.</p>';return;}
-    const x=data||{};
-    body.innerHTML=`<h3>Configuración de la página</h3>
-      <label>Nombre de la página<input id="siteName" class="admin-input" value="${esc(x.site_name||'AragornStreamingTV')}"></label>
-      <label>Título principal<input id="heroTitle" class="admin-input" value="${esc(x.hero_title||'AragornStreamingTV')}"></label>
-      <label>Descripción<textarea id="heroDescription" class="admin-input" rows="3">${esc(x.hero_description||'')}</textarea></label>
-      <label>Slogan<textarea id="slogan" class="admin-input" rows="2">${esc(x.slogan||'Tu mundo de streaming, en un solo lugar')}</textarea></label>
-      <label>Imagen principal<input id="heroImage" class="admin-input" value="${esc(x.hero_image||'')}"></label>
-      <label>Logo superior<input id="brandImage" class="admin-input" value="${esc(x.brand_image||'')}"></label>
-      <label>Logo lateral<input id="logoImage" class="admin-input" value="${esc(x.logo_image||'')}"></label>
-      <button class="admin-btn admin-primary" id="saveSite">Guardar cambios</button>`;
-    $('saveSite').onclick=async()=>{
-      const payload={id:1,site_name:clean($('siteName').value),hero_title:clean($('heroTitle').value),hero_description:clean($('heroDescription').value),slogan:clean($('slogan').value),hero_image:clean($('heroImage').value),brand_image:clean($('brandImage').value),logo_image:clean($('logoImage').value)};
-      const {error}=await sb.from('site_settings').upsert(payload,{onConflict:'id'});
-      if(error){alert('No se pudo guardar: '+error.message);return} toast('Página actualizada ✓');
-    };
-  }
-
-  async function uploadContentImage(file, contentId){
-    if(!file) return null;
-    if(!file.type.startsWith('image/')) throw new Error('El archivo debe ser una imagen.');
-    if(file.size > 10*1024*1024) throw new Error('La imagen supera 10 MB.');
-    const safe=file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
-    const path=`content/${contentId}/${Date.now()}-${safe}`;
-    const up=await sb.storage.from('images').upload(path,file,{upsert:false,contentType:file.type,cacheControl:'3600'});
-    if(up.error) throw up.error;
-    return sb.storage.from('images').getPublicUrl(path).data.publicUrl;
-  }
-
-  async function renderContent(){
-    const body=$('adminBody');
-    const {data,error}=await sb.from('content').select('*').order('created_at');
-    if(error){body.innerHTML='<p>No se pudo cargar el contenido.</p>';return;}
-    const editing=(data||[]).find(x=>x.id===editingContentId);
-    body.innerHTML=`<h3>${editingContentId?'Editar contenido':'Agregar contenido'}</h3>
-      <input id="ctitle" class="admin-input" placeholder="Título">
-      <select id="ctype" class="admin-input"><option>Series</option><option>Películas</option><option>Anime</option><option>Videojuegos</option><option>Deportes</option><option>Infantil</option></select>
-      <label class="admin-label">Imagen de portada del anime/contenido
-        <input id="cimage" class="admin-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
-      </label>
-      <div id="coverPreview" class="cover-preview"></div>
-      <input id="ccover" class="admin-input" placeholder="O pegá una URL de portada">
-      <textarea id="cdesc" class="admin-input" rows="3" placeholder="Descripción"></textarea>
-      <div class="admin-actions">
-        <button class="admin-btn admin-primary" id="saveContent">${editingContentId?'Guardar edición':'Crear contenido'}</button>
-        <button class="admin-btn admin-secondary" id="cancelEdit" style="display:${editingContentId?'inline-block':'none'}">Cancelar</button>
+  /* ==========================================================
+     PESTAÑA: PÁGINA
+     ========================================================== */
+  function renderSite(body) {
+    const s = state.settings;
+    body.innerHTML = `
+      <div class="note">Estos datos se muestran en la página pública (título, descripción, slogan, logos e imagen principal).</div>
+      <label class="field"><span>Nombre del sitio</span><input id="s_name" type="text" value="${esc(s.site_name)}"></label>
+      <label class="field"><span>Título del hero</span><input id="s_hero" type="text" value="${esc(s.hero_title)}"></label>
+      <label class="field"><span>Descripción del hero</span><textarea id="s_desc">${esc(s.hero_description)}</textarea></label>
+      <label class="field"><span>Slogan lateral</span><input id="s_slogan" type="text" value="${esc(s.slogan)}"></label>
+      <div class="row-2">
+        <label class="field"><span>Imagen principal (hero)</span><input id="s_heroimg" type="file" accept="image/*">
+          <span class="hint">${s.hero_image ? 'Actual: ' + esc(s.hero_image.slice(0, 60)) : 'Sin imagen'}</span></label>
+        <label class="field"><span>Logo lateral</span><input id="s_logo" type="file" accept="image/*">
+          <span class="hint">${s.logo_image ? 'Actual: ' + esc(s.logo_image.slice(0, 60)) : 'Sin imagen'}</span></label>
       </div>
-      <hr><h3>Contenido publicado</h3><div id="contentList"></div>`;
-    const list=$('contentList');
-    const preview=$('coverPreview');
-    const showPreview=url=>{preview.innerHTML=url?`<img src="${esc(url)}" alt="Vista previa"><small>Vista previa de la portada actual</small>`:'<small>Seleccioná una imagen para ver la vista previa.</small>';};
-    (data||[]).forEach(item=>{
-      const row=document.createElement('div');row.className='admin-row';
-      const thumb=item.cover_url?`<img class="admin-thumb" src="${esc(item.cover_url)}" alt="">`:'<div class="admin-thumb placeholder">Sin imagen</div>';
-      row.innerHTML=`<div class="admin-content-meta">${thumb}<div><strong>${esc(item.title)}</strong><small>${esc(item.type)}</small></div></div><div class="admin-actions"><button data-edit="${item.id}" class="admin-btn admin-secondary">Editar imagen / datos</button><button data-del="${item.id}" class="admin-btn danger">Eliminar</button></div>`;
-      list.appendChild(row);
-    });
-    if(editing){
-      $('ctitle').value=editing.title||'';
-      $('ctype').value=editing.type||'Series';
-      $('ccover').value=editing.cover_url||'';
-      $('cdesc').value=editing.description||'';
-      showPreview(editing.cover_url||'');
-    }
-    $('ccover').addEventListener('input',()=>showPreview(clean($('ccover').value)));
-    $('cimage').addEventListener('change',()=>{
-      const f=$('cimage').files[0];
-      if(f) showPreview(URL.createObjectURL(f));
-    });
-    $('saveContent').onclick=async()=>{
-      const payload={title:clean($('ctitle').value),type:$('ctype').value,cover_url:clean($('ccover').value),description:clean($('cdesc').value)};
-      const imageFile=$('cimage').files[0];
-      if(!payload.title)return alert('Escribí un título.');
-      try{
-        if(editingContentId && imageFile){
-          payload.cover_url=await uploadContentImage(imageFile,editingContentId);
+      <button class="admin-btn admin-primary" id="saveSite">Guardar cambios</button>
+    `;
+    $('#saveSite').onclick = async () => {
+      const btn = $('#saveSite');
+      btn.disabled = true; btn.textContent = 'Guardando…';
+      try {
+        const patch = {
+          site_name: $('#s_name').value.trim() || 'AragornStreamingTV',
+          hero_title: $('#s_hero').value.trim(),
+          hero_description: $('#s_desc').value.trim(),
+          slogan: $('#s_slogan').value.trim()
+        };
+        const heroFile = $('#s_heroimg').files[0];
+        const logoFile = $('#s_logo').files[0];
+        if (heroFile) {
+          if (heroFile.size > LIMIT_IMG) throw new Error('La imagen supera ' + AS.cfg.MAX_IMAGE_MB + ' MB');
+          btn.textContent = 'Subiendo imagen…';
+          patch.hero_image = await AS.uploadFile(AS.cfg.BUCKET_IMAGES, heroFile);
         }
-        if(!editingContentId && imageFile){
-          const created=await sb.from('content').insert(payload).select('id').single();
-          if(created.error) throw created.error;
-          payload.cover_url=await uploadContentImage(imageFile,created.data.id);
-          const updated=await sb.from('content').update({cover_url:payload.cover_url}).eq('id',created.data.id);
-          if(updated.error) throw updated.error;
-        } else {
-          const result=editingContentId?await sb.from('content').update(payload).eq('id',editingContentId):await sb.from('content').insert(payload);
-          if(result.error) throw result.error;
+        if (logoFile) {
+          if (logoFile.size > LIMIT_IMG) throw new Error('El logo supera ' + AS.cfg.MAX_IMAGE_MB + ' MB');
+          btn.textContent = 'Subiendo logo…';
+          patch.logo_image = await AS.uploadFile(AS.cfg.BUCKET_IMAGES, logoFile);
         }
-        editingContentId=null; toast('Contenido e imagen guardados ✓'); renderContent();
-      }catch(e){alert('No se pudo guardar: '+(e.message||e));}
-    };
-    $('cancelEdit').onclick=()=>{editingContentId=null;renderContent()};
-    list.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{editingContentId=Number(b.dataset.edit);renderContent()});
-    list.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(!confirm('¿Eliminar este contenido y sus capítulos?'))return;const id=Number(b.dataset.del);await sb.from('episodes').delete().eq('content_id',id);const r=await sb.from('content').delete().eq('id',id);if(r.error){alert(r.error.message);return}toast('Contenido eliminado');renderContent();});
-  }
-
-  async function renderEpisodes(){
-    const body=$('adminBody');
-    const {data:content}=await sb.from('content').select('id,title').order('title');
-    const {data:eps,error}=await sb.from('episodes').select('*').order('content_title').order('season_no').order('episode_no');
-    if(error){body.innerHTML='<p>No se pudieron cargar los capítulos.</p>';return;}
-    body.innerHTML=`<h3>Agregar capítulo</h3>
-      <select id="eserie" class="admin-input"><option value="">Elegí una serie</option>${(content||[]).map(x=>`<option value="${x.id}" data-title="${esc(x.title)}">${esc(x.title)}</option>`).join('')}</select>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><input id="eseason" type="number" min="1" value="1" class="admin-input"><input id="enum" type="number" min="1" class="admin-input" placeholder="Capítulo"></div>
-      <input id="etitle" class="admin-input" placeholder="Título del capítulo">
-      <input id="elink" class="admin-input" placeholder="URL HTTPS directa del video (opcional)">
-      <label class="admin-input">O subir video<input id="efile" type="file" accept="video/mp4,video/webm" style="margin-top:8px"></label>
-      <button class="admin-btn admin-primary" id="saveEpisode">Guardar capítulo</button>
-      <hr><h3>Capítulos publicados</h3><div id="episodeList"></div>`;
-    const list=$('episodeList');
-    (eps||[]).forEach(ep=>{const row=document.createElement('div');row.className='admin-row';row.innerHTML=`<div><strong>${esc(ep.content_title)}</strong><small>T${ep.season_no} · E${ep.episode_no} · ${esc(ep.title||'Sin título')}</small></div><button class="admin-btn danger" data-del="${ep.id}">Eliminar</button>`;list.appendChild(row);});
-    $('saveEpisode').onclick=async()=>{
-      const select=$('eserie'), id=Number(select.value), opt=select.selectedOptions[0], contentTitle=opt?.dataset.title;
-      const season=Number($('eseason').value)||1, episode=Number($('enum').value), title=clean($('etitle').value), link=clean($('elink').value), file=$('efile').files[0];
-      if(!id||!episode||(!link&&!file))return alert('Elegí contenido, capítulo y un link o archivo.');
-      let videoUrl=link;
-      if(file){
-        if(file.size>2*1024*1024*1024)return alert('El archivo supera 2 GB.');
-        const safe=file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
-        const path=`${id}/${Date.now()}-${safe}`;
-        const up=await sb.storage.from('videos').upload(path,file,{upsert:false,contentType:file.type||'video/mp4'});
-        if(up.error){alert('No se pudo subir el video: '+up.error.message);return}
-        videoUrl=sb.storage.from('videos').getPublicUrl(path).data.publicUrl;
+        await AS.admin.saveSettings(patch);
+        toast('Ajustes guardados', 'ok');
+        await AS.loadSettings();
+        renderTab();
+      } catch (e) {
+        toast('Error: ' + e.message, 'error');
+        btn.disabled = false; btn.textContent = 'Guardar cambios';
       }
-      const payload={content_id:id,content_title:contentTitle,season_no:season,episode_no:episode,title,video_url:videoUrl};
-      const r=await sb.from('episodes').upsert(payload,{onConflict:'content_id,season_no,episode_no'});
-      if(r.error){alert('No se pudo guardar: '+r.error.message);return} toast('Capítulo guardado ✓');renderEpisodes();
     };
-    list.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(!confirm('¿Eliminar capítulo?'))return;const r=await sb.from('episodes').delete().eq('id',Number(b.dataset.del));if(r.error){alert(r.error.message);return}toast('Capítulo eliminado');renderEpisodes();});
   }
 
-  boot();
+  /* ==========================================================
+     PESTAÑA: CONTENIDO
+     ========================================================== */
+  function renderContent(body) {
+    const list = [...state.content].sort((a, b) => a.title.localeCompare(b.title));
+    body.innerHTML = `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
+        <button class="admin-btn admin-primary" id="newContent">＋ Nuevo contenido</button>
+        <button class="admin-btn admin-secondary" id="reloadContent">↻ Recargar</button>
+        <input id="filterContent" class="admin-input" style="max-width:220px;margin:0" placeholder="Filtrar por título…">
+      </div>
+      <div id="contentList">
+        ${list.length ? list.map(c => `
+          <div class="admin-row" data-title="${esc(c.title.toLowerCase())}">
+            <div style="display:flex;gap:12px;align-items:center;min-width:0">
+              <img src="${esc(c.cover_url || '')}" alt="" style="width:44px;height:62px;object-fit:cover;border-radius:7px;background:#221a30;flex:0 0 auto" onerror="this.style.visibility='hidden'">
+              <div style="min-width:0">
+                <strong>${esc(c.title)}</strong>
+                <small>${esc(c.type)}${c.year ? ' · ' + c.year : ''} · ${state.episodes.filter(e => e.content_id === c.id).length} capítulos${c.featured ? ' · ⭐ destacado' : ''}</small>
+              </div>
+            </div>
+            <div class="admin-actions">
+              <button class="admin-btn admin-secondary" data-edit="${c.id}">Editar</button>
+              <button class="admin-btn admin-secondary" data-eps="${c.id}">Capítulos</button>
+              <button class="admin-btn danger" data-del="${c.id}">Eliminar</button>
+            </div>
+          </div>`).join('')
+        : '<div class="note">Todavía no hay contenido. Pulsá “Nuevo contenido”.</div>'}
+      </div>
+    `;
+    $('#newContent').onclick = () => contentForm(null);
+    $('#reloadContent').onclick = async () => { await AS.loadContent(); renderTab(); toast('Contenido recargado'); };
+    $('#filterContent').oninput = (e) => {
+      const q = e.target.value.toLowerCase();
+      document.querySelectorAll('#contentList .admin-row').forEach(r => {
+        r.style.display = r.dataset.title.includes(q) ? '' : 'none';
+      });
+    };
+    $('#contentList').onclick = async (e) => {
+      const edit = e.target.closest('[data-edit]');
+      const del = e.target.closest('[data-del]');
+      const eps = e.target.closest('[data-eps]');
+      if (edit) contentForm(state.content.find(c => String(c.id) === edit.dataset.edit));
+      if (eps) { tab = 'episodes'; document.querySelectorAll('.admin-tab').forEach(x => x.classList.toggle('active', x.dataset.tab === 'episodes')); editEpisodes(Number(eps.dataset.eps)); }
+      if (del) {
+        const c = state.content.find(x => String(x.id) === del.dataset.del);
+        if (!confirm(`¿Eliminar "${c.title}" y TODOS sus capítulos? Esta acción no se puede deshacer.`)) return;
+        try {
+          await AS.admin.deleteContent(c.id);
+          await AS.loadContent();
+          renderTab();
+          toast('Contenido eliminado', 'ok');
+        } catch (err) { toast('Error: ' + err.message, 'error'); }
+      }
+    };
+  }
+
+  function contentForm(item) {
+    const isEdit = !!item;
+    const body = $('#adminBody');
+    body.innerHTML = `
+      <button class="admin-btn admin-secondary" id="backBtn" style="margin-bottom:16px">← Volver</button>
+      <h2 style="font-size:18px;margin:0 0 4px">${isEdit ? 'Editar contenido' : 'Nuevo contenido'}</h2>
+      <label class="field"><span>Título *</span><input id="c_title" type="text" value="${esc(item?.title || '')}" placeholder="Ej: Solo Leveling"></label>
+      <div class="row-2">
+        <label class="field"><span>Categoría *</span>
+          <select id="c_type">${TYPES.map(t => `<option ${item && item.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="field"><span>Año</span><input id="c_year" type="number" min="1900" max="2100" value="${esc(item?.year || '')}"></label>
+      </div>
+      <label class="field"><span>Descripción</span><textarea id="c_desc" placeholder="Sinopsis breve…">${esc(item?.description || '')}</textarea></label>
+      <label class="field"><span>Destacado en el hero</span>
+        <select id="c_feat"><option value="no" ${item && item.featured ? '' : 'selected'}>No</option><option value="si" ${item && item.featured ? 'selected' : ''}>Sí</option></select></label>
+      <label class="field"><span>Portada (imagen)</span><input id="c_cover" type="file" accept="image/*">
+        <span class="hint">JPG, PNG, WEBP o GIF hasta ${AS.cfg.MAX_IMAGE_MB} MB.</span></label>
+      <label class="field"><span>…o pegá una URL de portada</span><input id="c_coverurl" type="url" value="${esc(item?.cover_url || '')}" placeholder="https://…"></label>
+      <div id="coverPreview" style="margin-top:8px">${item && item.cover_url ? `<img src="${esc(item.cover_url)}" style="width:90px;border-radius:8px">` : ''}</div>
+      <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+        <button class="admin-btn admin-primary" id="saveContentBtn">${isEdit ? 'Guardar cambios' : 'Crear contenido'}</button>
+        <button class="admin-btn admin-secondary" id="cancelBtn">Cancelar</button>
+      </div>
+      <p class="err" id="c_err"></p>
+    `;
+    $('#backBtn').onclick = $('#cancelBtn').onclick = renderTab;
+    $('#saveContentBtn').onclick = async () => {
+      const btn = $('#saveContentBtn');
+      const err = $('#c_err');
+      err.textContent = '';
+      const title = $('#c_title').value.trim();
+      if (!title) { err.textContent = 'El título es obligatorio.'; return; }
+      btn.disabled = true; btn.textContent = 'Guardando…';
+      try {
+        let cover = $('#c_coverurl').value.trim() || (item ? item.cover_url : null);
+        const file = $('#c_cover').files[0];
+        if (file) {
+          if (file.size > LIMIT_IMG) throw new Error('La imagen supera ' + AS.cfg.MAX_IMAGE_MB + ' MB');
+          btn.textContent = 'Subiendo portada…';
+          cover = await AS.uploadFile(AS.cfg.BUCKET_IMAGES, file);
+        }
+        await AS.admin.saveContent({
+          id: item?.id, title, type: $('#c_type').value,
+          year: $('#c_year').value || null, description: $('#c_desc').value.trim(),
+          featured: $('#c_feat').value === 'si', cover_url: cover
+        });
+        await AS.loadContent();
+        toast(isEdit ? 'Contenido actualizado' : 'Contenido creado', 'ok');
+        renderTab();
+      } catch (e) {
+        err.textContent = /duplicate/i.test(e.message) ? 'Ya existe un contenido con ese título.' : e.message;
+        btn.disabled = false; btn.textContent = isEdit ? 'Guardar cambios' : 'Crear contenido';
+      }
+    };
+  }
+
+  /* ==========================================================
+     PESTAÑA: CAPÍTULOS
+     ========================================================== */
+  function renderEpisodes(body) {
+    editEpisodes(null);
+  }
+
+  function editEpisodes(contentId) {
+    const body = $('#adminBody');
+    const contentOpts = state.content.map(c => `<option value="${c.id}" ${contentId && String(c.id) === String(contentId) ? 'selected' : ''}>${esc(c.title)}</option>`).join('');
+    if (!state.content.length) {
+      body.innerHTML = `<div class="note">Primero creá algún contenido en la pestaña <strong>Contenido</strong>.</div>`;
+      return;
+    }
+    body.innerHTML = `
+      <div class="note">Elegí un contenido para ver y administrar sus capítulos. Podés subir un archivo MP4/WebM o pegar una URL.</div>
+      <label class="field"><span>Contenido</span><select id="ep_content">${contentOpts}</select></label>
+      <button class="admin-btn admin-primary" id="newEp" style="margin-bottom:16px">＋ Nuevo capítulo</button>
+      <div id="epList"></div>
+    `;
+    const sel = $('#ep_content');
+    const paint = () => {
+      const cid = Number(sel.value);
+      const eps = state.episodes.filter(e => e.content_id === cid)
+        .sort((a, b) => a.season_no - b.season_no || a.episode_no - b.episode_no);
+      $('#epList').innerHTML = eps.length ? eps.map(e => `
+        <div class="admin-row">
+          <div style="min-width:0">
+            <strong>T${e.season_no} E${e.episode_no} — ${esc(e.title || 'Sin título')}</strong>
+            <small>${e.video_url ? (e.video_url.startsWith('http') ? esc(e.video_url.slice(0, 58)) + '…' : esc(e.video_url)) : '⚠ sin video'}${e.duration_seconds ? ' · ' + Math.round(e.duration_seconds / 60) + ' min' : ''}</small>
+          </div>
+          <div class="admin-actions">
+            <button class="admin-btn admin-secondary" data-eedit="${e.id}">Editar</button>
+            <button class="admin-btn danger" data-edel="${e.id}">Eliminar</button>
+          </div>
+        </div>`).join('') : '<div class="note">Este contenido todavía no tiene capítulos.</div>';
+    };
+    paint();
+    sel.onchange = paint;
+    $('#newEp').onclick = () => episodeForm(Number(sel.value), null);
+    $('#epList').onclick = async (e) => {
+      const ed = e.target.closest('[data-eedit]');
+      const dl = e.target.closest('[data-edel]');
+      if (ed) episodeForm(Number(sel.value), state.episodes.find(x => String(x.id) === ed.dataset.eedit));
+      if (dl) {
+        const ep = state.episodes.find(x => String(x.id) === dl.dataset.edel);
+        if (!confirm(`¿Eliminar el capítulo T${ep.season_no} E${ep.episode_no}?`)) return;
+        try { await AS.admin.deleteEpisode(ep.id); await AS.loadContent(); paint(); toast('Capítulo eliminado', 'ok'); }
+        catch (err) { toast('Error: ' + err.message, 'error'); }
+      }
+    };
+  }
+
+  function episodeForm(contentId, ep) {
+    const isEdit = !!ep;
+    const c = state.content.find(x => String(x.id) === String(contentId));
+    if (!c) return toast('Elegí un contenido', 'error');
+    const body = $('#adminBody');
+    const nextNo = Math.max(0, ...state.episodes.filter(e => e.content_id === contentId).map(e => e.episode_no)) + 1;
+    body.innerHTML = `
+      <button class="admin-btn admin-secondary" id="backBtn" style="margin-bottom:16px">← Volver</button>
+      <h2 style="font-size:18px;margin:0 0 4px">${isEdit ? 'Editar capítulo' : 'Nuevo capítulo'} · ${esc(c.title)}</h2>
+      <div class="row-2">
+        <label class="field"><span>Temporada</span><input id="e_season" type="number" min="1" value="${esc(ep?.season_no || 1)}"></label>
+        <label class="field"><span>Número de capítulo *</span><input id="e_no" type="number" min="1" value="${esc(ep?.episode_no || nextNo)}"></label>
+      </div>
+      <label class="field"><span>Título del capítulo</span><input id="e_title" type="text" value="${esc(ep?.title || '')}" placeholder="Ej: El despertar"></label>
+      <label class="field"><span>Subir video (MP4 / WebM)</span><input id="e_file" type="file" accept="video/mp4,video/webm,video/ogg">
+        <span class="hint">Máximo ${AS.cfg.MAX_VIDEO_MB} MB. Subidas grandes pueden tardar según tu conexión.</span></label>
+      <div id="upProg" style="display:none;margin:8px 0">
+        <div style="height:6px;background:#2a2038;border-radius:4px;overflow:hidden"><div id="upBar" style="height:100%;width:0;background:linear-gradient(90deg,#701bd4,#c77dff);transition:width .3s"></div></div>
+        <small class="hint" id="upTxt"></small>
+      </div>
+      <label class="field"><span>…o pegá una URL de video</span><input id="e_url" type="url" value="${esc(ep?.video_url || '')}" placeholder="https://…/video.mp4">
+        <span class="hint">Sirve para MP4 directo, o plataformas que permitan embed en &lt;video&gt;.</span></label>
+      <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+        <button class="admin-btn admin-primary" id="saveEp">${isEdit ? 'Guardar capítulo' : 'Crear capítulo'}</button>
+        <button class="admin-btn admin-secondary" id="cancelBtn">Cancelar</button>
+      </div>
+      <p class="err" id="e_err"></p>
+    `;
+    $('#backBtn').onclick = $('#cancelBtn').onclick = () => editEpisodes(contentId);
+    $('#saveEp').onclick = async () => {
+      const btn = $('#saveEp');
+      const err = $('#e_err');
+      err.textContent = '';
+      const epNo = Number($('#e_no').value);
+      if (!epNo || epNo < 1) { err.textContent = 'Indicá un número de capítulo válido.'; return; }
+      btn.disabled = true; btn.textContent = 'Guardando…';
+      try {
+        let url = $('#e_url').value.trim() || (ep ? ep.video_url : null);
+        const file = $('#e_file').files[0];
+        if (file) {
+          if (file.size > LIMIT_VID) throw new Error('El video supera ' + AS.cfg.MAX_VIDEO_MB + ' MB');
+          $('#upProg').style.display = 'block';
+          $('#upTxt').textContent = `Subiendo ${mb(file.size)}…`;
+          $('#upBar').style.width = '35%';
+          url = await AS.uploadFile(AS.cfg.BUCKET_VIDEOS, file);
+          $('#upBar').style.width = '100%';
+          $('#upTxt').textContent = 'Video subido ✓';
+        }
+        await AS.admin.saveEpisode({
+          id: ep?.id, content_id: contentId, content_title: c.title,
+          season_no: Number($('#e_season').value) || 1, episode_no: epNo,
+          title: $('#e_title').value.trim(), video_url: url
+        });
+        await AS.loadContent();
+        toast(isEdit ? 'Capítulo actualizado' : 'Capítulo creado', 'ok');
+        editEpisodes(contentId);
+      } catch (e) {
+        err.textContent = /duplicate/i.test(e.message)
+          ? 'Ya existe un capítulo con esa temporada y número.'
+          : /bucket|policy|row-level/i.test(e.message)
+            ? 'Error de permisos en Storage. Verificá que ejecutaste el SQL completo y que tu cuenta es admin.'
+            : e.message;
+        btn.disabled = false; btn.textContent = isEdit ? 'Guardar capítulo' : 'Crear capítulo';
+      }
+    };
+  }
+
+  document.addEventListener('DOMContentLoaded', boot);
 })();

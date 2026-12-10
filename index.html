@@ -1,67 +1,141 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#08060c">
 <title>AragornStreamingTV</title>
-<link rel="stylesheet" href="css/style.css"></head>
+<meta name="description" content="AragornStreamingTV — Series, películas, anime y mucho más en un solo lugar.">
+<link rel="icon" type="image/png" href="assets/logo-mark-256.png">
+<link rel="apple-touch-icon" href="assets/logo-mark-256.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
 <body>
-<div class="app">
-<aside class="side"><img class="side-logo" src="assets/image-02-16a64eff3f6a.jpg" alt="AragornStreamingTV">
-<nav class="nav">
-<button class="active"><span class="ico">⌂</span><span>Inicio</span></button>
-<button><span class="ico">⌕</span><span>Buscar</span></button><button><span class="ico">♡</span><span>Biblioteca</span></button>
-<button><span class="ico">＋</span><span>Mi Lista</span></button>
-<button id="configNav"><span class="ico">⚙</span><span>Configuración</span></button></nav>
-<div class="slogan">Tu mundo de streaming,<br>en un solo lugar</div></aside>
-<main class="main">
-<header class="top"><img class="brand" src="assets/image-02-16a64eff3f6a.jpg" alt="AragornStreamingTV"><div class="top-right"><button class="icon" id="bell">♧</button><div class="avatar">AS</div></div></header>
-<section class="hero"><img src="assets/image-03-d1a6c3263b0e.jpg" alt="AragornStreamingTV"><div class="veil"></div><div class="hero-content">
-<div class="live"><span class="dot"></span> En Vivo</div><h1>Aragorn<span>StreamingTV</span></h1>
-<p>Series, Películas, Anime, y mucho más...<br><span class="purple">¡Disfruta sin límites!</span></p>
-<div class="actions"><button class="primary" id="play">▶ Reproducir</button><button class="secondary" id="list">＋ Mi Lista</button></div>
-</div></section>
-<div class="filters">
-<button class="filter active" data-f="all">★ Todas</button><button class="filter" data-f="Películas">◉ Películas</button><button class="filter" data-f="Series">▣ Series</button><button class="filter" data-f="Anime">▣ Anime</button><button class="filter" data-f="Videojuegos">♧ Videojuegos</button><button class="filter" data-f="Deportes">🏆 Deportes</button><button class="filter" data-f="Infantil">● Infantil</button><button class="filter" data-f="Tendencias">🔥 Tendencias</button>
-</div>
-<section><div class="section-head"><h2>🎬 Cortos libres</h2></div><div class="grid">
-<article class="card" data-type="Series" data-title="Cortos libres"><img class="cover" src="assets/image-04-95c03f4a1fd7.svg" alt=""><div class="card-info"><strong>Cortos de Blender</strong><small>Creative Commons Attribution</small></div></article>
-</div></section>
-<section><div class="section-head"><h2>▶ Continuar viendo</h2><span class="view">Ver todo →</span></div><div class="grid">
-<article class="card" data-type="Anime" data-title="One Piece"><img class="cover" src="assets/image-05-b9d4339eb741.jpg"><div class="progress"><i style="width:72%"></i></div><div class="card-info"><strong>One Piece · T1 E1045</strong><small>Anime</small></div></article>
-<article class="card" data-type="Anime" data-title="Attack on Titan"><img class="cover" src="assets/image-06-ef802d4f9ac5.jpg"><div class="progress"><i style="width:43%"></i></div><div class="card-info"><strong>Attack on Titan · T4 E12</strong><small>Anime</small></div></article>
-<article class="card" data-type="Anime" data-title="Solo Leveling"><img class="cover" src="assets/image-07-29bf8ff95e15.jpg"><div class="progress"><i style="width:58%"></i></div><div class="card-info"><strong>Solo Leveling · T1 E1</strong><small>Anime</small></div></article>
-<article class="card" data-type="Series" data-title="The Witcher"><img class="cover" src="assets/image-08-09d6ae2d6407.jpg"><div class="progress"><i style="width:31%"></i></div><div class="card-info"><strong>The Witcher · T2 E5</strong><small>Series</small></div></article>
-</div></section>
-<section><div class="section-head"><h2>🔥 Tendencias</h2><span class="view">Ver todo →</span></div><div class="grid">
-<article class="card" data-type="Anime" data-title="Demon Slayer"><img class="cover" src="assets/image-09-7a7fd32556a5.jpg"><div class="card-info"><strong>Demon Slayer</strong><small>Anime</small></div></article>
-<article class="card" data-type="Anime" data-title="Naruto Shippuden"><img class="cover" src="assets/image-10-3276d099ffb0.jpg"><div class="card-info"><strong>Naruto Shippuden</strong><small>Anime</small></div></article>
-<article class="card" data-type="Anime" data-title="Jujutsu Kaisen"><img class="cover" src="assets/image-11-1cfd82f25893.jpg"><div class="card-info"><strong>Jujutsu Kaisen</strong><small>Anime</small></div></article>
-<article class="card" data-type="Películas" data-title="Dragon Ball"><img class="cover" src="assets/image-12-97807b293bd1.jpg"><div class="card-info"><strong>Dragon Ball</strong><small>Películas</small></div></article>
-</div></section>
-</main></div>
 
-<div class="series-panel" id="seriesPanel">
+<div class="app">
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="side">
+    <img class="side-logo" src="assets/logo-mark-256.png" alt="AragornStreamingTV">
+    <nav class="nav">
+      <button class="active" data-nav="home"><span class="ico">⌂</span><span>Inicio</span></button>
+      <button data-nav="search"><span class="ico">⌕</span><span>Buscar</span></button>
+      <button data-nav="library"><span class="ico">♡</span><span>Mi Lista</span></button>
+      <button data-nav="config"><span class="ico">⚙</span><span>Configuración</span></button>
+    </nav>
+    <div class="slogan" id="slogan">Tu mundo de streaming,<br>en un solo lugar</div>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <main class="main">
+    <header class="top">
+      <img class="brand" src="assets/banner-home-small.jpg" alt="AragornStreamingTV">
+      <form class="searchbar" id="searchForm" role="search">
+        <span aria-hidden="true">⌕</span>
+        <input id="searchInput" type="search" placeholder="Buscar series, películas, anime…" autocomplete="off" aria-label="Buscar contenido">
+      </form>
+      <div class="top-right">
+        <button class="icon" id="bell" title="Novedades">🔔</button>
+        <div class="avatar" id="avatar" title="Cuenta">AS</div>
+      </div>
+    </header>
+
+    <!-- ---------- VISTA: INICIO ---------- -->
+    <div id="view-home">
+      <section class="hero">
+        <div class="banner-wrap">
+          <img id="heroImg" class="banner" src="assets/banner-home.jpg" alt="AragornStreamingTV">
+          <div class="veil"></div>
+        </div>
+        <div class="hero-content">
+          <div class="live"><span class="dot"></span> En Vivo</div>
+          <h1 id="heroTitle">Aragorn<span>StreamingTV</span></h1>
+          <p id="heroDesc">Series, Películas, Anime, y mucho más...<br><span class="purple">¡Disfruta sin límites!</span></p>
+          <div class="meta" id="heroMeta"></div>
+          <div class="actions">
+            <button class="primary" id="play" data-play-featured>▶ Reproducir</button>
+            <button class="secondary" id="list">＋ Mi Lista</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="filters" id="filters"></div>
+      <div id="rows"></div>
+    </div>
+
+    <!-- ---------- VISTA: BUSCAR ---------- -->
+    <div id="view-search" hidden>
+      <section>
+        <div class="section-head">
+          <h2 id="searchTitle">Buscar</h2>
+          <span class="view" data-clear-search>Limpiar ✕</span>
+        </div>
+        <div id="searchResults">
+          <div class="empty"><strong>¿Qué querés ver hoy?</strong>Buscá por título, categoría o descripción.</div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ---------- VISTA: MI LISTA ---------- -->
+    <div id="view-library" hidden>
+      <section>
+        <div class="section-head"><h2>♡ Mi Lista</h2></div>
+        <div id="libraryGrid"></div>
+      </section>
+    </div>
+
+    <!-- ---------- VISTA: CONFIGURACIÓN ---------- -->
+    <div id="view-config" hidden>
+      <section><div id="configBox"></div></section>
+    </div>
+  </main>
+</div>
+
+<!-- ============ NAV MÓVIL ============ -->
+<nav class="mobile-nav">
+  <button class="active" data-nav="home"><span class="ico">⌂</span>Inicio</button>
+  <button data-nav="search"><span class="ico">⌕</span>Buscar</button>
+  <button data-nav="library"><span class="ico">♡</span>Mi Lista</button>
+  <button data-nav="config"><span class="ico">⚙</span>Ajustes</button>
+</nav>
+
+<!-- ============ DETALLE DE CONTENIDO ============ -->
+<div class="series-panel" id="seriesPanel" role="dialog" aria-modal="true">
   <div class="series-inner">
     <button class="close-series" id="closeSeries">← Volver</button>
     <div class="series-top">
       <img class="series-cover" id="seriesCover" alt="">
       <div>
         <h2 class="series-title" id="seriesTitle">Serie</h2>
-        <div class="series-sub" id="seriesDescription">Selecciona una temporada para ver sus capítulos.</div>
+        <div class="series-sub" id="seriesDescription"></div>
+        <div class="series-meta" id="seriesMeta"></div>
+        <div class="actions" style="margin-top:16px">
+          <button class="primary" id="detailPlay">▶ Reproducir</button>
+          <button class="secondary" id="detailList">＋ Mi Lista</button>
+        </div>
       </div>
     </div>
     <div class="season-tabs" id="seasonTabs"></div>
     <div class="episodes" id="episodes"></div>
+
+    <!-- comentarios -->
+    <div id="commentsBox" style="margin-top:34px">
+      <div class="section-head"><h2 style="font-size:17px">💬 Comentarios</h2></div>
+      <form id="commentForm" style="display:flex;gap:8px;margin-bottom:14px">
+        <input id="commentInput" type="text" maxlength="1000" placeholder="Escribí un comentario…" aria-label="Comentario">
+        <button class="primary" type="submit" style="padding:12px 18px">Enviar</button>
+      </form>
+      <div id="commentsList"></div>
+    </div>
   </div>
 </div>
 
-<div class="modal player-modal" id="playerModal">
+<!-- ============ REPRODUCTOR ============ -->
+<div class="modal player-modal" id="playerModal" role="dialog" aria-modal="true">
   <div class="dialog">
-    <button class="close" id="closePlayer">×</button>
+    <button class="close" id="closePlayer" aria-label="Cerrar">×</button>
     <h2 id="playerTitle">Reproductor</h2>
     <div class="video-box">
-      <video id="videoPlayer" controls playsinline preload="metadata">
-        <source id="videoSource" src="" type="video/mp4">
+      <video id="videoPlayer" controls playsinline preload="metadata" poster="">
         Tu navegador no puede reproducir este vídeo.
       </video>
     </div>
@@ -73,17 +147,23 @@
   </div>
 </div>
 
-<div class="modal" id="modal"><div class="dialog"><button class="close" id="close">×</button><h2 id="mt">AragornStreamingTV</h2><p id="mp">Contenido seleccionado.</p><button class="primary" id="modalPlay">▶ Reproducir</button></div></div>
-<div class="toast" id="toast"></div>
+<!-- ============ MODAL GENÉRICO / CUENTA ============ -->
+<div class="modal" id="modal" role="dialog" aria-modal="true">
+  <div class="dialog">
+    <button class="close" id="close" aria-label="Cerrar">×</button>
+    <h2 id="mt">AragornStreamingTV</h2>
+    <p id="mp"></p>
+    <div id="modalExtra"></div>
+    <button class="primary" id="modalPlay" style="display:none">▶ Reproducir</button>
+  </div>
+</div>
 
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<dialog id="admin" style="width:min(520px,94vw);background:#120e1c;color:#fff;border:1px solid #7931bd;border-radius:16px;padding:20px"></dialog>
-<script src="js/data.js"></script>
+<!-- ============ SCRIPTS ============ -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/supabase-config.js"></script>
+<script src="js/db.js"></script>
 <script src="js/app.js"></script>
-<script src="js/admin.js"></script>
-<script src="js/user.js"></script>
-<script src="js/official-links.js"></script>
-
-
-
-</body></html>
+</body>
+</html>
