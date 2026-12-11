@@ -1,5 +1,29 @@
 # Cómo conseguir los videos y subirlos
 
+> ## ⚠️ LEER PRIMERO (corregido el 11/12/2026)
+>
+> Probé en un navegador real y **GitHub Releases NO reproduce videos en la página**
+> (error 4, `Format error`). GitHub los entrega forzando la descarga.
+>
+> **Dónde alojar según el peso de cada capítulo:**
+>
+> | Peso del video | Dónde | Por qué |
+> |---|---|---|
+> | **hasta 20 MB** | jsDelivr: `https://cdn.jsdelivr.net/gh/Aragorn242/AragornStreamingTv2@main/videos/x.mp4` | rápido, CDN mundial |
+> | **hasta 100 MB** | GitHub Pages: `https://aragorn242.github.io/AragornStreamingTv2/videos/x.mp4` | ✅ verificado que reproduce |
+> | **más de 100 MB** | **Internet Archive** | sin límite, gratis |
+> | cualquier peso | Releases | ❌ solo descarga, no reproduce |
+>
+> **El script `subir_capitulos.py` usa Releases por defecto. Si tus videos pesan
+> más de 100 MB, subilos a Internet Archive a mano** (ver `SUBIR_VIDEOS_GRATIS.md`)
+> y pegá las URLs en el mapa.
+>
+> Para que entren en 100 MB, comprimí a 720p:
+> ```
+> ffmpeg -i entrada.mp4 -c:v libx264 -crf 26 -preset medium -vf scale=-2:720 -c:a aac -b:a 96k salida.mp4
+> ```
+> Un capítulo de 24 min queda en ~120-180 MB. Usá `-crf 28` para bajarlo a ~90 MB.
+
 Ya tenés la serie cargada en el panel (los 59 capítulos con nombre y duración).
 Lo que falta son **los archivos de video**. Acá está el camino completo.
 

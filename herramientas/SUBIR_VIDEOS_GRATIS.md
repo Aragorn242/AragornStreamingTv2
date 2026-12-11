@@ -1,5 +1,30 @@
 # Subir videos a tu página SIN PAGAR
 
+> ## ⚠️ CORRECCIÓN IMPORTANTE (verificado el 11/12/2026)
+>
+> **GitHub Releases NO sirve para reproducir videos en la página.** Lo probé en un
+> navegador real: da `MEDIA_ELEMENT_ERROR: Format error` (código 4).
+>
+> El motivo: GitHub entrega los archivos de Release con
+> `Content-Type: application/octet-stream` + `X-Content-Type-Options: nosniff` +
+> `Content-Disposition: attachment`. El navegador se niega a reproducir eso:
+> está diseñado para **descargar**, no para hacer streaming.
+>
+> | Método | ¿Reproduce en `<video>`? | Límite |
+> |---|---|---|
+> | **GitHub Pages** (`aragorn242.github.io/.../videos/x.mp4`) | ✅ **sí** | 100 MB por archivo · 1 GB total |
+> | **raw.githubusercontent.com** | ✅ sí | 100 MB por archivo |
+> | **jsDelivr** (`cdn.jsdelivr.net/gh/usuario/repo@main/...`) | ✅ sí | **20 MB** por archivo |
+> | **GitHub Releases** | ❌ **no** | 2 GB |
+> | **Internet Archive** | ✅ sí | sin límite |
+>
+> **Conclusión:** para videos hasta ~100 MB usá **GitHub Pages** o **raw**.
+> Los Releases quedan solo para archivos que el usuario va a **descargar**,
+> no para ver online. Las opciones reales para videos largos son
+> **Internet Archive** o un servicio pago (Bunny, Cloudflare R2).
+
+
+
 Sí se puede. La clave es **no usar Supabase Storage para los videos**: usar un
 alojamiento gratuito que te dé una **URL directa al archivo**, y pegar esa URL
 en el panel.

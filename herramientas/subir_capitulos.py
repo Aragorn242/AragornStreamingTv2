@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
-subir_capitulos.py — Sube todos los videos de una carpeta a GitHub Releases
-y genera el "mapa de videos" para pegar en el panel (pestaña Importar).
+subir_capitulos.py — Sube los videos al repo y genera el "mapa de videos"
+para pegar en el panel (pestaña Importar).
+
+IMPORTANTE: sube al REPO (rama main), NO a Releases. Los archivos de Release
+NO se pueden reproducir en la página; los del repo sí (verificado).
 
 Uso:
     python subir_capitulos.py --repo Aragorn242/AragornStreamingTv2 \
@@ -16,8 +19,8 @@ Requisitos: Python 3.8+ y el paquete `requests`  (pip install requests)
 Qué hace:
  1. Lee los videos de la carpeta y deduce el capítulo desde el nombre
     (jjk-01.mp4, 01x05.mkv, capitulo 12.mp4, "05 - titulo.mp4", etc.)
- 2. Crea un Release por cada tanda de 100 archivos (GitHub permite 100 por release)
- 3. Sube los archivos con barra de progreso
+ 2. Avisa de los que pesan más de 100 MB (GitHub no los sirve bien)
+ 3. Sube cada archivo a la carpeta `videos/` del repo
  4. Imprime el MAPA DE VIDEOS listo para pegar en el panel
  5. Guarda el mapa en mapa_videos.txt
 """
@@ -32,8 +35,6 @@ except ImportError:
 
 API = "https://api.github.com"
 EXTS = {".mp4", ".mkv", ".webm", ".m4v", ".mov", ".avi", ".ts"}
-MAX_POR_RELEASE = 100
-LIMITE_SEGURO_MB = 1900  # GitHub corta en 2 GB por archivo
 
 
 # --------------------------------------------------------------------------
@@ -76,73 +77,41 @@ def cabeceras(token):
     }
 
 
-def asegurar_release(sesion, repo, tag, nombre, token):
-    """Devuelve el release con ese tag, creandolo si no existe."""
-    r = sesion.get(f"{API}/repos/{repo}/releases/tags/{tag}", headers=cabeceras(token))
+def sha_existente(sesion, repo, ruta, token):
+    r = sesion.get(f"{API}/repos/{repo}/contents/{ruta}", headers=cabeceras(token))
     if r.status_code == 200:
-        return r.json()
-    if r.status_code != 404:
-        sys.exit(f"Error consultando el release: {r.status_code} {r.text[:200]}")
-
-    cuerpo = {
-        "tag_name": tag,
-        "name": nombre,
-        "body": "Videos de la serie. Generado automaticamente.",
-        "draft": False,
-        "prerelease": False,
-    }
-    r = sesion.post(f"{API}/repos/{repo}/releases", headers=cabeceras(token), json=cuerpo)
-    if r.status_code not in (200, 201):
-        sys.exit(f"No pude crear el release '{tag}': {r.status_code} {r.text[:300]}")
-    return r.json()
+        return r.json().get("sha")
+    return None
 
 
-def ya_subido(release, nombre):
-    return any(a["name"] == nombre for a in release.get("assets", []))
-
-
-def subir_archivo(sesion, release, item, token):
-    """Sube un asset, manejando el limite de 25 MB por la API de JSON."""
+def subir_archivo(sesion, repo, item, token, carpeta_remota):
+    """Sube un archivo al repo via Contents API. Devuelve la URL publica."""
+    import base64
     f = item["file"]
     nombre = f.name
+    ruta = f"{carpeta_remota}/{nombre}"
 
-    if ya_subido(release, nombre):
-        print(f"   ↷ {nombre} ya estaba subido, lo salteo")
-        for a in release["assets"]:
-            if a["name"] == nombre:
-                return a["browser_download_url"]
+    if item["mb"] > 100:
+        print(f"\n   ✗ {nombre} pesa {item['mb']:.0f} MB. GitHub no lo sirve bien (>100 MB).")
+        print(f"     Comprimilo o subilo a Internet Archive y pegá la URL a mano.")
         return None
 
-    if item["mb"] > LIMITE_SEGURO_MB:
-        print(f"   ✗ {nombre} pesa {item['mb']:.0f} MB, pasa el limite de 2 GB de GitHub")
-        return None
+    contenido = base64.b64encode(f.read_bytes()).decode()
+    cuerpo = {"message": f"video {nombre}", "content": contenido, "branch": "main"}
 
-    # 1) pedir permiso de subida
-    url = release["upload_url"].split("{")[0]
-    params = {"name": nombre}
-    h = cabeceras(token)
-    h["Content-Type"] = "video/mp4"
+    sha = sha_existente(sesion, repo, ruta, token)
+    if sha:
+        cuerpo["sha"] = sha
 
-    r = sesion.post(url, headers=h, params=params,
-                    data=b"", timeout=60)
-    if r.status_code == 422 and "already_exists" in r.text:
-        print(f"   ↷ {nombre} ya existia")
-        return None
+    r = sesion.put(f"{API}/repos/{repo}/contents/{ruta}",
+                   headers=cabeceras(token), json=cuerpo, timeout=900)
+
     if r.status_code not in (200, 201):
-        print(f"   ✗ {nombre}: {r.status_code} {r.text[:200]}")
+        print(f"\n   ✗ {nombre}: {r.status_code} {r.text[:200]}")
         return None
 
-    subida = r.json()
-
-    # 2) subir el contenido
-    with open(f, "rb") as fh:
-        r2 = sesion.post(subida["url"], headers={"Content-Type": "video/mp4"},
-                         data=fh, timeout=3600)
-    if r2.status_code not in (200, 201):
-        print(f"   ✗ {nombre} falló al subir: {r2.status_code} {r2.text[:200]}")
-        return None
-
-    return r2.json()["browser_download_url"]
+    # URL que SI reproduce: raw.githubusercontent (CORS abierto, video/mp4 real)
+    return f"https://raw.githubusercontent.com/{repo}/main/{ruta}"
 
 
 # --------------------------------------------------------------------------
@@ -152,6 +121,8 @@ def main():
     ap.add_argument("--carpeta", required=True, help="carpeta con los videos")
     ap.add_argument("--temporada", type=int, default=1, help="numero de temporada (default 1)")
     ap.add_argument("--tag", default=None, help="nombre del release (default videos-t1)")
+    ap.add_argument("--carpeta-remota", default="videos",
+                    help="carpeta del repo donde van los videos (default: videos)")
     ap.add_argument("--token", default=os.environ.get("GITHUB_TOKEN"),
                     help="token de GitHub (o variable GITHUB_TOKEN)")
     ap.add_argument("--simular", action="store_true", help="no sube nada, solo muestra el plan")
@@ -161,7 +132,6 @@ def main():
     if not carpeta.is_dir():
         sys.exit(f"No encuentro la carpeta: {carpeta}")
 
-    tag = args.tag or f"videos-t{args.temporada}"
     items = listar_videos(carpeta, args.temporada)
 
     if not items:
@@ -207,26 +177,19 @@ def main():
     sesion = requests.Session()
     mapa = {}
     t0 = time.time()
+    carpeta_remota = args.carpeta_remota
 
-    # partir en tandas de 100 (limite de assets por release)
-    tandas = [items[i:i + MAX_POR_RELEASE] for i in range(0, len(items), MAX_POR_RELEASE)]
+    print(f"\n🚀 Subiendo a {args.repo} → carpeta '{carpeta_remota}/'\n")
 
-    for n, tanda in enumerate(tandas, 1):
-        tag_tanda = tag if n == 1 else f"{tag}-parte{n}"
-        print(f"\n🚀 Release '{tag_tanda}'  ({len(tanda)} archivos)")
-        release = asegurar_release(sesion, args.repo, tag_tanda,
-                                   f"Videos temporada {args.temporada}"
-                                   + (f" (parte {n})" if n > 1 else ""), args.token)
-
-        for k, item in enumerate(tanda, 1):
-            print(f"   [{k}/{len(tanda)}] {item['file'].name}  ({item['mb']:.0f} MB)…", end=" ", flush=True)
-            url = subir_archivo(sesion, release, item, args.token)
-            if url:
-                if item["episodio"]:
-                    mapa[f"{item['temporada']}x{item['episodio']}"] = url
-                print("✅")
-            else:
-                print("✗")
+    for k, item in enumerate(items, 1):
+        print(f"   [{k}/{len(items)}] {item['file'].name}  ({item['mb']:.0f} MB)…", end=" ", flush=True)
+        url = subir_archivo(sesion, args.repo, item, args.token, carpeta_remota)
+        if url:
+            if item["episodio"]:
+                mapa[f"{item['temporada']}x{item['episodio']}"] = url
+            print("✅")
+        else:
+            print("✗")
 
     # ------------------------------------------------------------------
     print(f"\n\n⏱  Tardó {(time.time() - t0) / 60:.1f} minutos")
