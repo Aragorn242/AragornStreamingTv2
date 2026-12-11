@@ -8,7 +8,10 @@
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const LIMIT_IMG = (AS.cfg.MAX_IMAGE_MB || 10) * 1024 * 1024;
-  const LIMIT_VID = (AS.cfg.MAX_VIDEO_MB || 500) * 1024 * 1024;
+  const LIMITE_MB = AS.cfg.STORAGE_FILE_LIMIT_MB || AS.cfg.MAX_VIDEO_MB || 50;
+  const LIMIT_VID = (AS.cfg.MAX_VIDEO_MB || LIMITE_MB) * 1024 * 1024;
+  // Supabase corta en el límite del proyecto aunque la app permita más
+  const LIMIT_HARD = LIMITE_MB * 1024 * 1024;
   const TYPES = ['Películas', 'Series', 'Anime', 'Videojuegos', 'Deportes', 'Infantil', 'Tendencias'];
 
   let tab = 'content';
@@ -100,8 +103,190 @@
   function renderTab() {
     const body = $('#adminBody');
     if (tab === 'site') return renderSite(body);
+    if (tab === 'import') return renderImport(body);
     if (tab === 'content') return renderContent(body);
     if (tab === 'episodes') return renderEpisodes(body);
+  }
+
+  /* ==========================================================
+     PESTAÑA: IMPORTAR (pegando el HTML de la entrada)
+     ========================================================== */
+  function renderImport(body) {
+    body.innerHTML = `
+      <div class="note">
+        <strong>Importá una serie completa pegando el HTML de la entrada.</strong><br>
+        Funciona con plantillas tipo Blogspot/TMDB que tengan <code>[stt/Serie]</code>,
+        <code>.bs-title</code> y capítulos con <code>option-1-url</code>.
+        Detecta título, año, sinopsis, portada, fondo, trailer, temporadas y <strong>todos los capítulos</strong>.
+      </div>
+
+      <label class="field"><span>Pegá acá el HTML de la entrada</span>
+        <textarea id="impHtml" style="min-height:200px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px"
+          placeholder="[stt/Serie]&#10;[hd/HD]&#10;&#10;&lt;!-- TITULO DE LA ENTRADA: ... --&gt;&#10;&lt;div class=&quot;poster&quot;&gt;...&lt;/div&gt;"></textarea>
+      </label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+        <button class="admin-btn admin-primary" id="impAnalizar">🔍 Analizar</button>
+        <button class="admin-btn admin-secondary" id="impLimpiar">Limpiar</button>
+      </div>
+      <div id="impResultado"></div>
+    `;
+
+    const ta = $('#impHtml');
+    const res = $('#impResultado');
+
+    $('#impLimpiar').onclick = () => { ta.value = ''; res.innerHTML = ''; };
+
+    $('#impAnalizar').onclick = () => {
+      if (!window.AS_IMPORTADOR) return toast('Falta cargar el importador', 'error');
+      const r = AS_IMPORTADOR.analizar(ta.value);
+      if (!r.ok) {
+        res.innerHTML = `<div class="note" style="border-left-color:#e35454;color:#ffb3b3">${esc(r.error)}</div>`;
+        return;
+      }
+      mostrarImport(r.datos);
+    };
+  }
+
+  function mostrarImport(d) {
+    const res = $('#impResultado');
+    const existe = state.content.find(c => c.title.toLowerCase() === d.title.toLowerCase());
+    const eps = d.temporadas.flatMap(t => t.episodios);
+    const conVideo = eps.filter(e => e.video_url).length;
+
+    res.innerHTML = `
+      <div class="note" style="border-left-color:#43c07b">
+        <strong style="color:#8ce0b3">✓ Detectado correctamente</strong>
+      </div>
+
+      <div style="display:flex;gap:16px;flex-wrap:wrap;background:#0c0a10;border:1px solid #302537;border-radius:10px;padding:14px;margin-bottom:16px">
+        ${d.cover_url ? `<img src="${esc(d.cover_url)}" alt="" style="width:88px;height:132px;object-fit:cover;border-radius:8px;background:#221a30" onerror="this.style.display='none'">` : ''}
+        <div style="flex:1;min-width:200px">
+          <h3 style="margin:0 0 6px;font-size:17px">${esc(d.title)}${d.year ? ' <span style="color:#8b7fa0;font-weight:400">· ' + d.year + '</span>' : ''}</h3>
+          <div style="font-size:12.5px;color:#b3a8c4;line-height:1.8">
+            <div>Tipo: <strong>${esc(d.type)}</strong>${d.score ? ' · Puntaje TMDB: <strong>' + d.score + '</strong>' : ''}</div>
+            <div>Temporadas: <strong>${d.temporadas.length}</strong> · Capítulos: <strong>${eps.length}</strong> · Con video: <strong style="color:${conVideo ? '#8ce0b3' : '#f0c674'}">${conVideo}</strong></div>
+            ${d.generos.length ? `<div>Géneros: ${d.generos.map(g => `<span class="tag" style="position:static;display:inline-block;margin:2px 4px 0 0">${esc(g)}</span>`).join(' ')}</div>` : ''}
+            ${d.description ? `<div style="margin-top:6px;color:#8b7fa0;font-style:italic">${esc(d.description.slice(0, 180))}${d.description.length > 180 ? '…' : ''}</div>` : ''}
+          </div>
+        </div>
+      </div>
+
+      ${existe ? `<div class="note" style="border-left-color:#f0c674;color:#f0c674">
+        ⚠ Ya existe un contenido llamado "<strong>${esc(existe.title)}</strong>".
+        Si continuás se va a crear otro con el mismo nombre y va a fallar. Cambiá el título o borrá el existente primero.
+      </div>` : ''}
+
+      ${conVideo < eps.length ? `<div class="note" style="border-left-color:#f0c674;color:#e8d0a0">
+        ${eps.length - conVideo} capítulo(s) vienen <strong>sin URL de video</strong> (los <code>option-1-url</code> están vacíos en el HTML).
+        Se van a crear igual, pero no se van a poder reproducir hasta que les pongas un video.
+      </div>` : ''}
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+        <button class="admin-btn admin-primary" id="impGuardar">⬇ Crear serie con ${eps.length} capítulos</button>
+        <button class="admin-btn admin-secondary" id="impCancelar">Cancelar</button>
+      </div>
+
+      <details style="margin-top:8px">
+        <summary style="cursor:pointer;color:#c98bf5;font-size:13px">Ver los ${eps.length} capítulos detectados</summary>
+        <div style="max-height:320px;overflow:auto;margin-top:10px">
+          ${d.temporadas.map(t => `
+            <div style="margin-bottom:12px">
+              <strong style="font-size:12.5px;color:#c98bf5">Temporada ${t.numero}</strong>
+              ${t.episodios.map(e => `
+                <div class="admin-row" style="margin:4px 0;padding:8px 10px">
+                  <div style="min-width:0">
+                    <strong style="font-size:13px">${e.episode_no}. ${esc(e.title || 'Sin título')}</strong>
+                    <small>${e.duration_seconds ? Math.round(e.duration_seconds / 60) + ' min' : 'sin duración'} ·
+                    ${e.video_url ? '<span style="color:#8ce0b3">con video</span>' : '<span style="color:#f0c674">sin video</span>'}</small>
+                  </div>
+                </div>`).join('')}
+            </div>`).join('')}
+        </div>
+      </details>
+
+      <div class="note" style="margin-top:16px">
+        <strong>🗺 Mapa de videos (opcional)</strong><br>
+        Si ya tenés los enlaces de los capítulos, pegalos acá: uno por línea con el formato
+        <code>numero | url</code>. Ejemplo:<br>
+        <code style="font-size:11.5px;display:block;margin-top:6px;line-height:1.7">1 | https://github.com/tu-user/tu-repo/releases/download/videos/jjk-01.mp4<br>
+        2 | https://github.com/tu-user/tu-repo/releases/download/videos/jjk-02.mp4</code>
+        También acepta <code>temporada x capitulo | url</code> (ej: <code>1x5 | https://…</code>).
+      </div>
+      <label class="field"><span>Enlaces de los capítulos</span>
+        <textarea id="impMapa" style="min-height:110px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px"
+          placeholder="1 | https://…/cap01.mp4&#10;2 | https://…/cap02.mp4"></textarea>
+      </label>
+    `;
+
+    $('#impCancelar').onclick = () => { $('#impResultado').innerHTML = ''; };
+
+    $('#impGuardar').onclick = async () => {
+      // aplicar el mapa de videos si lo pegó
+      const mapaTxt = ($('#impMapa') && $('#impMapa').value || '').trim();
+      if (mapaTxt) {
+        const asignados = {};
+        mapaTxt.split('\n').forEach(linea => {
+          const m = linea.match(/^\s*(?:(\d+)\s*[xX]\s*(\d+)|(\d+))\s*[|:\t]\s*(\S.*)$/);
+          if (!m) return;
+          const clave = m[1] ? `${+m[1]}x${+m[2]}` : `*x${+m[3]}`;
+          asignados[clave] = m[4].trim();
+        });
+        eps.forEach(e => {
+          const u = asignados[`${e.season_no}x${e.episode_no}`] || asignados[`*x${e.episode_no}`];
+          if (u) e.video_url = u;
+        });
+      }
+
+      const btn = $('#impGuardar');
+      btn.disabled = true;
+      btn.textContent = 'Creando…';
+      try {
+        // 1) crear el contenido
+        await AS.admin.saveContent({
+          title: d.title, type: d.type, year: d.year, description: d.description,
+          cover_url: d.cover_url, backdrop_url: d.backdrop_url, trailer_url: d.trailer_url,
+          featured: false
+        });
+        await AS.loadContent();
+
+        const creado = state.content.find(c => c.title === d.title);
+        if (!creado) throw new Error('Se creó el contenido pero no lo pude encontrar. Recargá la lista.');
+
+        // 2) crear los capítulos (de a uno, informando el progreso)
+        let ok = 0, fallidos = [];
+        const finalConVideo = eps.filter(e => e.video_url).length;
+        for (let i = 0; i < eps.length; i++) {
+          const e = eps[i];
+          btn.textContent = `Capítulos: ${i + 1} de ${eps.length}…`;
+          try {
+            await AS.admin.saveEpisode({
+              content_id: creado.id, content_title: creado.title,
+              season_no: e.season_no, episode_no: e.episode_no,
+              title: e.title, video_url: e.video_url,
+              duration_seconds: e.duration_seconds
+            });
+            ok++;
+          } catch (err) {
+            fallidos.push(`${e.season_no}x${e.episode_no}`);
+          }
+        }
+        await AS.loadContent();
+
+        res.innerHTML = `<div class="note" style="border-left-color:#43c07b">
+          <strong style="color:#8ce0b3">✅ Importación completa</strong><br>
+          Se creó <strong>${esc(d.title)}</strong> con <strong>${ok}</strong> capítulos.
+          ${fallidos.length ? `<br><span style="color:#f0c674">No se pudieron crear: ${fallidos.join(', ')}</span>` : ''}
+          ${finalConVideo < eps.length ? `<br><span style="color:#f0c674">Recordá: ${eps.length - finalConVideo} capítulos quedaron sin video (podés completarlos en la pestaña Capítulos).</span>` : '<br><span style="color:#8ce0b3">Todos los capítulos tienen video.</span>'}
+          <br><br>Ya podés verla en la página principal.
+        </div>
+        <button class="admin-btn admin-primary" onclick="document.querySelector('.admin-tab[data-tab=\'content\']').click()">Ver en Contenido</button>`;
+        toast(`Importado: ${ok} capítulos`, 'ok');
+      } catch (e) {
+        toast('Error: ' + e.message, 'error');
+        btn.disabled = false;
+        btn.textContent = 'Reintentar';
+      }
+    };
   }
 
   /* ==========================================================
@@ -337,13 +522,53 @@
       </div>
       <label class="field"><span>Título del capítulo</span><input id="e_title" type="text" value="${esc(ep?.title || '')}" placeholder="Ej: El despertar"></label>
       <label class="field"><span>Subir video (MP4 / WebM)</span><input id="e_file" type="file" accept="video/mp4,video/webm,video/ogg">
-        <span class="hint">Máximo ${AS.cfg.MAX_VIDEO_MB} MB. Subidas grandes pueden tardar según tu conexión.</span></label>
+        <span class="hint">El límite de tu proyecto Supabase es <strong>${LIMITE_MB} MB por archivo</strong>.
+        Si tu video pesa más, comprimilo abajo antes de subirlo.</span></label>
+
+      <div id="zonaCompresor" style="display:none;margin:10px 0;padding:12px;background:#101a14;border:1px solid #1f4a33;border-radius:10px">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+          <strong style="font-size:13.5px;color:#8ce0b3">🗜 Comprimir antes de subir</strong>
+          <span id="pesoInfo" style="font-size:12.5px;color:#9db5a8"></span>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <select id="zCalidad" class="admin-input" style="max-width:190px;margin:0;padding:9px">
+            <option value="480">Calidad baja (480p · ~150 MB/h)</option>
+            <option value="720" selected>Calidad media (720p · ~350 MB/h)</option>
+            <option value="1080">Calidad alta (1080p · ~700 MB/h)</option>
+          </select>
+          <button class="admin-btn admin-primary" id="btnComprimir" type="button">Comprimir ahora</button>
+        </div>
+        <div id="zProg" style="display:none;margin-top:10px">
+          <div style="height:6px;background:#2a2038;border-radius:4px;overflow:hidden"><div id="zBar" style="height:100%;width:0;background:linear-gradient(90deg,#2fa36b,#8ce0b3);transition:width .3s"></div></div>
+          <small class="hint" id="zTxt"></small>
+        </div>
+        <div id="zEstimacion"></div>
+        <small class="hint" id="zNota" style="margin-top:8px"></small>
+      </div>
       <div id="upProg" style="display:none;margin:8px 0">
         <div style="height:6px;background:#2a2038;border-radius:4px;overflow:hidden"><div id="upBar" style="height:100%;width:0;background:linear-gradient(90deg,#701bd4,#c77dff);transition:width .3s"></div></div>
         <small class="hint" id="upTxt"></small>
       </div>
-      <label class="field"><span>…o pegá una URL de video</span><input id="e_url" type="url" value="${esc(ep?.video_url || '')}" placeholder="https://…/video.mp4">
-        <span class="hint">Sirve para MP4 directo, o plataformas que permitan embed en &lt;video&gt;.</span></label>
+      <label class="field"><span>…o pegá la URL del video</span>
+        <div style="display:flex;gap:8px;align-items:stretch;flex-wrap:wrap">
+          <input id="e_url" type="url" value="${esc(ep?.video_url || '')}" placeholder="https://…/video.mp4"
+                 style="flex:1;min-width:220px">
+          <button class="admin-btn admin-secondary" id="btnProbar" type="button" style="white-space:nowrap">🔍 Probar</button>
+        </div>
+        <span class="hint">Sirve un MP4/WebM directo o un enlace de cualquier plataforma que permita embed
+        (YouTube, Vimeo, Dailymotion, Archive.org, Streamable, Twitch, Odysee, Rumble, Bunny, Cloudflare, Drive…).</span>
+      </label>
+      <div id="embedPreview" style="display:none;margin:10px 0;padding:12px;background:#0c0a10;border:1px solid #302537;border-radius:10px">
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+          <span id="embedBadge" style="font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:6px;background:#701bd4;color:#fff"></span>
+          <span id="embedMsg" style="font-size:12.5px;color:#b3a8c4"></span>
+        </div>
+        <div id="embedFrameBox"></div>
+      </div>
+      <details style="margin:10px 0;font-size:12.5px;color:#b3a8c4">
+        <summary style="cursor:pointer;color:#c98bf5">Ver plataformas soportadas</summary>
+        <div id="provList" style="margin-top:8px;line-height:1.9"></div>
+      </details>
       <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
         <button class="admin-btn admin-primary" id="saveEp">${isEdit ? 'Guardar capítulo' : 'Crear capítulo'}</button>
         <button class="admin-btn admin-secondary" id="cancelBtn">Cancelar</button>
@@ -351,6 +576,190 @@
       <p class="err" id="e_err"></p>
     `;
     $('#backBtn').onclick = $('#cancelBtn').onclick = () => editEpisodes(contentId);
+
+    // --- vista previa del embed ---
+    const provList = $('#provList');
+    if (provList && window.AS_EMBEDS) {
+      provList.innerHTML = AS_EMBEDS.SUPPORTED
+        .map(p => `<div>· <strong style="color:#e8dff5">${esc(p.name)}</strong>${p.note ? ' <span style="color:#8b7fa0">— ' + esc(p.note) + '</span>' : ''}</div>`)
+        .join('') + '<div style="margin-top:6px;color:#8b7fa0">También cualquier <code>.mp4</code> / <code>.webm</code> directo.</div>';
+    }
+
+    const urlInput = $('#e_url');
+    const prevBox = $('#embedPreview');
+    const badge = $('#embedBadge');
+    const msg = $('#embedMsg');
+    const frameBox = $('#embedFrameBox');
+    const checkUrl = () => {
+      const val = urlInput.value.trim();
+      if (!val || !window.AS_EMBEDS) { prevBox.style.display = 'none'; frameBox.innerHTML = ''; return; }
+      const info = AS_EMBEDS.parse(val);
+      prevBox.style.display = 'block';
+      frameBox.innerHTML = '';
+      if (info.kind === 'none') {
+        badge.textContent = 'No reconocida';
+        badge.style.background = '#6b2020';
+        msg.textContent = 'No pudimos identificar el formato. Revisá el enlace.';
+        return;
+      }
+      badge.textContent = info.name;
+      badge.style.background = info.provider ? info.provider.color : '#2a7a4f';
+      if (info.kind === 'iframe') {
+        msg.textContent = 'Se va a reproducir en un iframe.';
+        frameBox.innerHTML = `<iframe src="${esc(info.src)}" style="width:100%;aspect-ratio:16/9;border:0;border-radius:8px;background:#000"
+          allow="accelerometer;autoplay;encrypted-media;gyroscope;picture-in-picture" allowfullscreen loading="lazy"></iframe>`;
+      } else {
+        msg.textContent = 'Archivo directo: se reproduce con el reproductor nativo y guarda progreso.';
+        frameBox.innerHTML = `<video src="${esc(info.src)}" controls preload="metadata" style="width:100%;max-height:200px;border-radius:8px;background:#000"></video>`;
+      }
+    };
+    // ---- compresor en el navegador ----
+    const zona = $('#zonaCompresor');
+    const fileInput = $('#e_file');
+    let archivoParaSubir = null;
+
+    const KBD = { 480: 700, 720: 1400, 1080: 3000 };
+
+    const actualizarZona = async () => {
+      const f = fileInput.files[0];
+      archivoParaSubir = null;
+      if (!f) { zona.style.display = 'none'; return; }
+      zona.style.display = 'block';
+      const excede = f.size > LIMIT_HARD;
+      const cerca = f.size > LIMIT_HARD * 0.8;
+      $('#pesoInfo').innerHTML = `${mb(f.size)} · ` + (excede
+        ? `<span style="color:#ff8f8f"><strong>supera el límite de ${LIMITE_MB} MB</strong> — hay que comprimir</span>`
+        : cerca
+          ? `<span style="color:#f0c674">cerca del límite de ${LIMITE_MB} MB</span>`
+          : `<span style="color:#8ce0b3">entra en el límite de ${LIMITE_MB} MB</span>`);
+      // Si no entra, preseleccionar la calidad que sí lo deja pasar
+      if (excede) {
+        const sel = $('#zCalidad');
+        const grave = f.size > LIMIT_HARD * 8;
+        sel.value = grave ? '480' : (f.size > LIMIT_HARD * 3 ? '720' : '1080');
+      }
+      const b = $('#btnComprimir');
+      b.classList.toggle('pulse', excede);
+
+      // estimación: ¿va a entrar en el límite?
+      let est = '';
+      if (window.AS_COMPRESOR && AS_COMPRESOR.metadata) {
+        try {
+          const meta = await AS_COMPRESOR.metadata(f);
+          const min = meta.duracion / 60;
+          const kbps = AS_COMPRESOR.bitrateParaTamano(meta.duracion, LIMITE_MB * 0.9, 128);
+          const viable = kbps >= 300;
+          const pesoEstimado = viable ? LIMITE_MB * 0.9 : (Math.max(200, kbps) + 128) * meta.duracion * 1000 / 8 / 1024 / 1024;
+          est = `<div style="margin-top:8px;font-size:12.5px;line-height:1.6;padding-top:8px;border-top:1px solid #1f4a33">
+            ${meta.alto ? `${meta.ancho}×${meta.alto} · ` : ''}${min >= 1 ? min.toFixed(0) + ' min' : meta.duracion.toFixed(0) + ' s'} · ` +
+            (viable
+              ? `<span style="color:#8ce0b3">✓ entra en el límite comprimido (~${pesoEstimado.toFixed(0)} MB a ~${kbps} kbps)</span>`
+              : `<span style="color:#ff8f8f">✗ muy largo para ${LIMITE_MB} MB: incluso al mínimo quedaría en ~${pesoEstimado.toFixed(0)} MB</span>`) +
+            `</div>`;
+        } catch (e) { est = ''; }
+      }
+      const nota = $('#zNota');
+      const estBox = document.getElementById('zEstimacion');
+      if (estBox) estBox.innerHTML = est;
+      if (!window.AS_COMPRESOR || !AS_COMPRESOR.soportado()) {
+        nota.textContent = 'Tu navegador no soporta compresión en línea. Comprimí el archivo con la herramienta incluida (comprimir_video.py) o con HandBrake.';
+        $('#btnComprimir').disabled = true;
+      } else {
+        nota.innerHTML = 'La compresión se hace en tu compu (no se sube nada mientras comprime). Tarda más o menos lo que dura el video. ' +
+          'El resultado reemplaza al archivo original en la subida. También podés comprimirlo con <code>herramientas/comprimir_video.py</code> (mejor calidad).';
+      }
+    };
+    fileInput.onchange = actualizarZona;
+
+    $('#btnComprimir').onclick = async () => {
+      const f = fileInput.files[0];
+      if (!f) return;
+      const alto = Number($('#zCalidad').value);
+      const btn = $('#btnComprimir');
+      const prog = $('#zProg'), bar = $('#zBar'), txt = $('#zTxt');
+      prog.style.display = 'block';
+      btn.disabled = true; btn.textContent = 'Comprimiendo…';
+      try {
+        // Elegimos el bitrate para que ENTRE en el límite del proyecto,
+        // sin bajar de la calidad mínima aceptable.
+        let kbpsFinal = KBD[alto] || 1400;
+        try {
+          const meta = await AS_COMPRESOR.metadata(f);
+          const objetivo = LIMITE_MB * 0.9;
+          const calc = AS_COMPRESOR.bitrateParaTamano(meta.duracion, objetivo, 128);
+          if (calc > 0 && calc < kbpsFinal) kbpsFinal = Math.max(250, calc);
+        } catch (e) {}
+        const nuevo = await AS_COMPRESOR.comprimir(f, {
+          maxAlto: alto, fpsMax: 30, kbps: kbpsFinal,
+          onProgress: (pct, t) => { bar.style.width = pct + '%'; txt.textContent = t; }
+        });
+        if (nuevo.size > LIMIT_HARD) {
+          txt.innerHTML = `⚠ Quedó en ${mb(nuevo.size)}, todavía arriba del límite de ${LIMITE_MB} MB. ` +
+            `Probá con calidad 480p o comprimilo con el script de ffmpeg.`;
+        } else {
+          archivoParaSubir = nuevo;
+          txt.innerHTML = `✅ ${mb(f.size)} → <strong style="color:#8ce0b3">${mb(nuevo.size)}</strong>
+            (${Math.round(100 * (1 - nuevo.size / f.size))}% menos). Se va a subir esta versión.`;
+        }
+        toast('Video comprimido: ' + mb(nuevo.size), 'ok');
+      } catch (e) {
+        txt.textContent = '❌ ' + e.message;
+        toast('No se pudo comprimir: ' + e.message, 'error');
+      } finally {
+        btn.disabled = false; btn.textContent = 'Comprimir ahora';
+      }
+    };
+
+    // ---- probar que el enlace realmente reproduzca ----
+    const probar = async () => {
+      const val = urlInput.value.trim();
+      if (!val) return toast('Pegá una URL primero', 'error');
+      const info = AS_EMBEDS.parse(val);
+      const btn = $('#btnProbar');
+      btn.disabled = true; btn.textContent = 'Probando…';
+      const caja = document.getElementById('testResultado') || (() => {
+        const d = document.createElement('div');
+        d.id = 'testResultado';
+        d.style.cssText = 'margin-top:10px;padding:10px;background:#0c0a10;border:1px solid #302537;border-radius:8px;font-size:12.5px;line-height:1.6';
+        $('#zProg').after(d);
+        return d;
+      })();
+      caja.innerHTML = 'Conectando…';
+
+      if (info.kind === 'iframe') {
+        caja.innerHTML = `<span style="color:#8ce0b3">✓ ${esc(info.name)}</span> — es un reproductor embebido. ` +
+          `Si se ve la vista previa de arriba, va a funcionar.`;
+      } else {
+        // archivo directo: comprobamos que el navegador lo pueda abrir
+        const r = await new Promise(res => {
+          const v = document.createElement('video');
+          v.muted = true; v.preload = 'metadata'; v.src = val;
+          let hecho = false;
+          const fin = (ok, msg, extra) => { if (!hecho) { hecho = true; res({ ok, msg, extra }); } };
+          v.onloadedmetadata = () => fin(true, 'reproduce', { dur: v.duration, w: v.videoWidth, h: v.videoHeight });
+          v.onerror = () => fin(false, 'el navegador no pudo abrirlo (código ' + (v.error ? v.error.code : '?') + ')');
+          setTimeout(() => fin(false, 'sin respuesta en 20 s'), 20000);
+        });
+        if (r.ok) {
+          const min = Math.floor(r.extra.dur / 60), seg = Math.round(r.extra.dur % 60);
+          const size = (r.extra.w && r.extra.h) ? `${r.extra.w}×${r.extra.h}` : '';
+          caja.innerHTML = `<span style="color:#8ce0b3">✓ Reproduce correctamente</span><br>` +
+            `${size} · ${min}m ${seg}s · duración detectada. ` +
+            `<span style="color:#9db5a8">Este archivo guarda progreso y "continuar viendo".</span>`;
+        } else {
+          caja.innerHTML = `<span style="color:#ff8f8f">✗ No se pudo reproducir</span><br>${esc(r.msg)}<br>` +
+            `<span style="color:#8b7fa0">Revisá que el archivo esté público y que la URL apunte al video directo ` +
+            `(no a la página que lo contiene).</span>`;
+        }
+      }
+      btn.disabled = false; btn.textContent = '🔍 Probar enlace';
+    };
+    const btnProbar = $('#btnProbar');
+    if (btnProbar) btnProbar.onclick = probar;
+
+    urlInput.oninput = checkUrl;
+    urlInput.onchange = checkUrl;
+    if (ep && ep.video_url) checkUrl();
     $('#saveEp').onclick = async () => {
       const btn = $('#saveEp');
       const err = $('#e_err');
@@ -360,9 +769,16 @@
       btn.disabled = true; btn.textContent = 'Guardando…';
       try {
         let url = $('#e_url').value.trim() || (ep ? ep.video_url : null);
-        const file = $('#e_file').files[0];
+        if (url && window.AS_EMBEDS) {
+          const info = AS_EMBEDS.parse(url);
+          if (info.kind === 'none') { err.textContent = 'Esa URL no parece un video válido.'; return; }
+        }
+        const file = archivoParaSubir || $('#e_file').files[0];
         if (file) {
-          if (file.size > LIMIT_VID) throw new Error('El video supera ' + AS.cfg.MAX_VIDEO_MB + ' MB');
+          if (file.size > LIMIT_HARD) {
+            throw new Error(`Este archivo pesa ${mb(file.size)} y Supabase acepta hasta ${LIMITE_MB} MB. ` +
+              `Comprimilo primero con el botón "Comprimir ahora" (o con herramientas/comprimir_video.py).`);
+          }
           $('#upProg').style.display = 'block';
           $('#upTxt').textContent = `Subiendo ${mb(file.size)}…`;
           $('#upBar').style.width = '35%';
