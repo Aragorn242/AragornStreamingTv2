@@ -134,10 +134,13 @@
   <div class="dialog">
     <button class="close" id="closePlayer" aria-label="Cerrar">×</button>
     <h2 id="playerTitle">Reproductor</h2>
-    <div class="video-box">
+    <div class="video-box" id="videoBox">
       <video id="videoPlayer" controls playsinline preload="metadata" poster="">
         Tu navegador no puede reproducir este vídeo.
       </video>
+      <iframe id="iframePlayer" src="" title="Reproductor externo" frameborder="0"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="display:none"></iframe>
     </div>
     <p id="playerInfo"></p>
     <div class="player-actions">
@@ -163,6 +166,7 @@
 <!-- ============ SCRIPTS ============ -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="js/supabase-config.js"></script>
+<script src="js/embeds.js"></script>
 <script src="js/db.js"></script>
 <script src="js/app.js"></script>
 </body>

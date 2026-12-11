@@ -489,47 +489,85 @@
   function openPlayer(ep) {
     if (!ep) return;
     if (!ep.video_url) return toast('Este capítulo todavía no tiene video cargado.');
+
+    const info = window.AS_EMBEDS ? AS_EMBEDS.parse(ep.video_url) : { kind: 'file', src: ep.video_url, provider: null, name: '' };
+    if (info.kind === 'none') return toast('La URL del video no es válida.');
+
     playingEp = ep;
     const modal = $('#playerModal');
     const video = $('#videoPlayer');
-    $('#playerTitle').textContent = `${ep.content_title} — T${ep.season_no} E${ep.episode_no}${ep.title ? ' · ' + ep.title : ''}`;
-    $('#playerInfo').textContent = '';
-    $('#playerInfo').style.display = 'none';
-    video.src = ep.video_url;
-    video.load();
+    const iframe = $('#iframePlayer');
+    const box = $('#videoBox');
 
-    const all = state.episodes.filter(e => e.content_id === ep.content_id).sort((a, b) => a.season_no - b.season_no || a.episode_no - b.episode_no);
+    $('#playerTitle').textContent = `${ep.content_title} — T${ep.season_no} E${ep.episode_no}${ep.title ? ' · ' + ep.title : ''}`;
+    $('#playerInfo').style.display = 'none';
+
+    const all = state.episodes.filter(e => e.content_id === ep.content_id)
+      .sort((a, b) => a.season_no - b.season_no || a.episode_no - b.episode_no);
     const idx = all.findIndex(e => e.id === ep.id);
     $('#prevEpisode').disabled = idx <= 0;
     $('#nextEpisode').disabled = idx < 0 || idx >= all.length - 1;
     $('#prevEpisode').onclick = () => idx > 0 && openPlayer(all[idx - 1]);
     $('#nextEpisode').onclick = () => idx < all.length - 1 && openPlayer(all[idx + 1]);
 
-    const saved = state.progress.find(r => r.episode_id === ep.id);
-    video.onloadedmetadata = () => {
-      if (saved && saved.position_seconds > 10 && !saved.completed && saved.position_seconds < video.duration - 15) {
-        video.currentTime = saved.position_seconds;
-        toast('Retomando donde lo dejaste');
-      }
-      video.play().catch(() => {});
-    };
-    video.onerror = () => {
-      $('#playerInfo').style.display = 'block';
-      $('#playerInfo').textContent = 'No se pudo cargar el video. Revisá que el archivo exista y sea MP4/WebM, o que la URL sea accesible públicamente.';
-    };
+    // El progreso y el autoguardado solo tienen sentido con archivos propios.
+    // En iframes externos no se puede leer el tiempo de reproducción.
+    const trackable = info.kind === 'file';
 
-    const save = () => {
-      if (video.duration && isFinite(video.duration)) AS.saveProgress(ep, video.currentTime, video.duration).catch(() => {});
-    };
-    video.ontimeupdate = () => {
-      if (!saveTimer) saveTimer = setTimeout(() => { save(); saveTimer = null; }, 8000);
-    };
-    video.onpause = save;
-    video.onended = () => {
-      save();
-      const nx = $('#nextEpisode');
-      if (!nx.disabled) { toast('Siguiente capítulo en 4 s…'); setTimeout(() => { if (modal.classList.contains('open') && playingEp && playingEp.id === ep.id) nx.click(); }, 4000); }
-    };
+    if (trackable) {
+      iframe.style.display = 'none'; iframe.src = '';
+      video.style.display = 'block';
+      box.classList.remove('vertical');
+
+      const saved = state.progress.find(r => r.episode_id === ep.id);
+      video.src = info.src;
+      video.load();
+      video.onloadedmetadata = () => {
+        if (saved && saved.position_seconds > 10 && !saved.completed && saved.position_seconds < video.duration - 15) {
+          video.currentTime = saved.position_seconds;
+          toast('Retomando donde lo dejaste');
+        }
+        video.play().catch(() => {});
+      };
+      video.onerror = () => {
+        $('#playerInfo').style.display = 'block';
+        $('#playerInfo').textContent = 'No se pudo cargar el video. Verificá que el archivo exista y sea MP4/WebM, o que la URL sea accesible públicamente.';
+      };
+
+      const save = () => {
+        if (video.duration && isFinite(video.duration)) AS.saveProgress(ep, video.currentTime, video.duration).catch(() => {});
+      };
+      video.ontimeupdate = () => {
+        if (!saveTimer) saveTimer = setTimeout(() => { save(); saveTimer = null; }, 8000);
+      };
+      video.onpause = save;
+      video.onended = () => {
+        save();
+        const nx = $('#nextEpisode');
+        if (!nx.disabled) {
+          toast('Siguiente capítulo en 4 s…');
+          setTimeout(() => {
+            if (modal.classList.contains('open') && playingEp && playingEp.id === ep.id) nx.click();
+          }, 4000);
+        }
+      };
+    } else {
+      // Plataforma externa: se muestra en iframe
+      video.pause();
+      video.removeAttribute('src'); video.load();
+      video.style.display = 'none';
+      video.onloadedmetadata = video.onerror = video.ontimeupdate = video.onpause = video.onended = null;
+
+      const vertical = ['tiktok'].includes(info.provider && info.provider.id);
+      box.classList.toggle('vertical', vertical);
+      iframe.style.display = 'block';
+      iframe.src = info.src;
+
+      $('#playerInfo').style.display = 'block';
+      $('#playerInfo').innerHTML = `Reproduciendo desde <strong style="color:${info.provider ? info.provider.color : '#fff'}">${esc(info.name)}</strong>. ` +
+        (info.provider && info.provider.note ? `<span style="color:#b9a9cc">${esc(info.provider.note)}</span>` : '') +
+        ' El progreso no se guarda en videos externos.';
+    }
 
     modal.classList.add('open');
     document.body.style.overflow = 'hidden';
@@ -542,6 +580,9 @@
       AS.saveProgress(ep, video.currentTime, video.duration).catch(() => {});
     }
     video.pause(); video.removeAttribute('src'); video.load();
+    const iframe = $('#iframePlayer');
+    if (iframe) { iframe.src = ''; iframe.style.display = 'none'; }
+    const box = $('#videoBox'); if (box) box.classList.remove('vertical');
     playingEp = null;
     $('#playerModal').classList.remove('open');
     if (!$('#seriesPanel').classList.contains('open')) document.body.style.overflow = '';
@@ -578,9 +619,6 @@
   function bindGlobal() {
     // navegación
     $$('[data-nav]').forEach(b => b.onclick = () => showView(b.dataset.nav));
-    const cfgNav = $('#configNav');
-    if (cfgNav) cfgNav.onclick = () => { showView('config'); };
-
     // tarjetas
     document.addEventListener('click', async (e) => {
       const wl = e.target.closest('[data-wl]');
@@ -621,7 +659,6 @@
     if (closePlayerBtn) closePlayerBtn.onclick = closePlayer;
 
     // modal genérico
-    const closeModal = () => $('#modal').classList.remove('open');
     window.__closeModal = closeModal;
     const cbtn = $('#close');
     if (cbtn) cbtn.onclick = closeModal;

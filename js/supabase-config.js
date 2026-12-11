@@ -15,9 +15,14 @@ window.AS_CONFIG = {
   BUCKET_IMAGES: 'images',
   BUCKET_VIDEOS: 'videos',
 
-  // Límites de subida
+  // Límites de subida.
+  // IMPORTANTE: el límite real lo impone Supabase Storage.
+  // Plan gratuito = 50 MB por archivo. Si subís el límite en
+  // Project Settings > Storage, actualizá este número también.
   MAX_IMAGE_MB: 10,
-  MAX_VIDEO_MB: 500,
+  MAX_VIDEO_MB: 50,
+  // Límite duro del proyecto (no se puede superar desde el panel)
+  STORAGE_FILE_LIMIT_MB: 50,
 
   // Nombre que se muestra mientras carga
   FALLBACK_NAME: 'AragornStreamingTV'
