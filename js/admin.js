@@ -104,6 +104,7 @@
     const body = $('#adminBody');
     if (tab === 'site') return renderSite(body);
     if (tab === 'import') return renderImport(body);
+    if (tab === 'videos') return renderVideos(body);
     if (tab === 'content') return renderContent(body);
     if (tab === 'episodes') return renderEpisodes(body);
   }
@@ -144,6 +145,139 @@
         return;
       }
       mostrarImport(r.datos);
+    };
+  }
+
+  /* ---------- Asignar videos a capítulos que ya existen ---------- */
+  function parseMapa(txt) {
+    const out = {};
+    (txt || '').split('\n').forEach(linea => {
+      const m = linea.match(/^\s*(?:(\d+)\s*[xX]\s*(\d+)|(\d+))\s*[|:\t]\s*(\S.*)$/);
+      if (!m) return;
+      const clave = m[1] ? `${+m[1]}x${+m[2]}` : `*x${+m[3]}`;
+      out[clave] = m[4].trim();
+    });
+    return out;
+  }
+
+  /* ==========================================================
+     PESTAÑA: VIDEOS (asignar URLs a capítulos ya existentes)
+     ========================================================== */
+  function renderVideos(body) {
+    body.innerHTML = `
+      <div class="note">
+        <strong>Poné los videos de una serie ya cargada.</strong><br>
+        Elegí la serie, pegá el mapa de videos y se los asigno a los capítulos
+        que ya existen. Nada se duplica ni se borra.
+      </div>
+
+      <label class="field"><span>Serie</span>
+        <select id="asigSerie"><option value="">Cargando…</option></select>
+      </label>
+
+      <div class="note" style="margin-top:14px">
+        <strong>Formato del mapa</strong> — una línea por capítulo:<br>
+        <code style="font-size:11.5px;display:block;margin-top:6px;line-height:1.8">1 | https://raw.githubusercontent.com/tu-user/tu-repo/main/videos/c01.mp4<br>
+        2 | https://raw.githubusercontent.com/tu-user/tu-repo/main/videos/c02.mp4<br>
+        1x5 | https://ejemplo.com/t1-cap5.mp4</code>
+        Acepta <code>numero</code> (si es una sola temporada) o <code>temporadaxcapitulo</code>.
+      </div>
+      <label class="field"><span>Mapa de videos</span>
+        <textarea id="asigMapa" style="min-height:150px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px"
+          placeholder="1 | https://raw.githubusercontent.com/Aragorn242/AragornStreamingTv2/main/videos/c01.mp4&#10;2 | https://raw.githubusercontent.com/Aragorn242/AragornStreamingTv2/main/videos/c02.mp4"></textarea>
+      </label>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+        <button class="admin-btn admin-secondary" id="asigVer">👁 Ver qué va a cambiar</button>
+        <button class="admin-btn admin-primary" id="asigBtn">🔗 Asignar videos</button>
+      </div>
+      <div id="asigResultado"></div>
+    `;
+    inicializarAsignador();
+  }
+
+  function inicializarAsignador() {
+    const sel = $('#asigSerie');
+    const series = state.content.slice().sort((a, b) => a.title.localeCompare(b.title));
+    sel.innerHTML = '<option value="">Elegí una serie…</option>' +
+      series.map(c => {
+        const n = state.episodes.filter(e => e.content_id === c.id).length;
+        return `<option value="${c.id}">${esc(c.title)} (${n} capítulos)</option>`;
+      }).join('');
+
+    const calcular = () => {
+      const id = Number(sel.value);
+      if (!id) return { error: 'Elegí una serie primero.' };
+      const eps = state.episodes.filter(e => e.content_id === id);
+      if (!eps.length) return { error: 'Esa serie no tiene capítulos cargados.' };
+      const mapa = parseMapa($('#asigMapa').value);
+      const claves = Object.keys(mapa);
+      if (!claves.length) return { error: 'Pegá el mapa de videos (formato: número | URL).' };
+
+      const cambios = [];
+      eps.forEach(e => {
+        const url = mapa[`${e.season_no}x${e.episode_no}`] || mapa[`*x${e.episode_no}`];
+        if (url && url !== e.video_url) cambios.push({ ep: e, url });
+      });
+
+      // ¿qué números del mapa no existen en la serie?
+      const existentes = new Set(eps.map(e => `${e.season_no}x${e.episode_no}`));
+      const huerfanos = claves.filter(k => {
+        if (k.startsWith('*x')) return !existentes.has(`1x${k.slice(2)}`) && !eps.some(e => `*x${e.episode_no}` === k);
+        return !existentes.has(k);
+      });
+      const yaTienen = eps.filter(e => e.video_url).length;
+      return { eps, mapa, cambios, huerfanos, yaTienen };
+    };
+
+    $('#asigVer').onclick = () => {
+      const r = calcular();
+      const box = $('#asigResultado');
+      if (r.error) { box.innerHTML = `<div class="note" style="border-left-color:#e35454;color:#ffb3b3">${esc(r.error)}</div>`; return; }
+      const lista = r.cambios.length
+        ? r.cambios.map(c => `<div class="admin-row" style="margin:4px 0;padding:7px 10px">
+             <div style="min-width:0"><strong style="font-size:13px">T${c.ep.season_no}E${c.ep.episode_no} · ${esc(c.ep.title || '')}</strong>
+             <small style="word-break:break-all">${esc(c.url)}</small></div></div>`).join('')
+        : '<div style="color:#8b7fa0;font-size:13px">Ningún capítulo va a cambiar.</div>';
+      box.innerHTML = `
+        <div class="note" style="border-left-color:#43c07b">
+          <strong style="color:#8ce0b3">Se van a asignar ${r.cambios.length} video(s)</strong>
+          ${r.yaTienen ? ` · ${r.yaTienen} capítulo(s) ya tenían video` : ''}
+          ${r.huerfanos.length ? `<br><span style="color:#f0c674">⚠ ${r.huerfanos.length} número(s) del mapa no existen en esta serie: ${esc(r.huerfanos.join(', '))}</span>` : ''}
+        </div>
+        <div style="max-height:300px;overflow:auto">${lista}</div>`;
+    };
+
+    $('#asigBtn').onclick = async () => {
+      const r = calcular();
+      const box = $('#asigResultado');
+      if (r.error) { box.innerHTML = `<div class="note" style="border-left-color:#e35454;color:#ffb3b3">${esc(r.error)}</div>`; return; }
+      if (!r.cambios.length) { box.innerHTML = '<div class="note">No hay nada para asignar.</div>'; return; }
+
+      const btn = $('#asigBtn');
+      btn.disabled = true;
+      let ok = 0, fallidos = [];
+      for (let i = 0; i < r.cambios.length; i++) {
+        const { ep, url } = r.cambios[i];
+        btn.textContent = `Guardando ${i + 1} de ${r.cambios.length}…`;
+        try {
+          await AS.admin.saveEpisode({
+            id: ep.id, content_id: ep.content_id, content_title: ep.content_title,
+            season_no: ep.season_no, episode_no: ep.episode_no, title: ep.title,
+            video_url: url, duration_seconds: ep.duration_seconds
+          });
+          ep.video_url = url;
+          ok++;
+        } catch (e) { fallidos.push(`T${ep.season_no}E${ep.episode_no}`); }
+      }
+      btn.disabled = false;
+      btn.textContent = '🔗 Asignar videos';
+      box.innerHTML = `<div class="note" style="border-left-color:#43c07b">
+        <strong style="color:#8ce0b3">✅ ${ok} video(s) asignados</strong>
+        ${fallidos.length ? `<br><span style="color:#f0c674">Fallaron: ${esc(fallidos.join(', '))}</span>` : ''}
+        <br><br>Recargá la página pública con <code>Ctrl + F5</code> y probá reproducir.
+      </div>`;
+      toast(`${ok} video(s) asignados`, 'ok');
     };
   }
 
@@ -216,6 +350,7 @@
         <textarea id="impMapa" style="min-height:110px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px"
           placeholder="1 | https://…/cap01.mp4&#10;2 | https://…/cap02.mp4"></textarea>
       </label>
+
     `;
 
     $('#impCancelar').onclick = () => { $('#impResultado').innerHTML = ''; };
